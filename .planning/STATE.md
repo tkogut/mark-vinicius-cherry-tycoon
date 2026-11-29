@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-07-29)
 ## Current Position
 
 Phase: 9 — UX/UI Deep Overhaul
-Plan: 4 of 9 new plans built (09-02 merged as #21; 09-03 as #26; 09-06 as #27; 09-04 built, awaiting merge; 09-05, 09-07..09-10 not started; `09-01` is a historical record of already-shipped Aug-2026 work, not part of this run)
+Plan: 5 of 9 new plans built (09-09 built 2026-11-29 ahead of 09-05/07/08, PR open; 09-02 merged as #21; 09-03 as #26; 09-06 as #27; 09-04 built, awaiting merge; 09-05, 09-07..09-10 not started; `09-01` is a historical record of already-shipped Aug-2026 work, not part of this run)
 Status: **Planned, verified on 2026-09-18, and re-checked on 2026-10-23.** Nothing in this phase has been built; only planning artifacts exist. The 2026-10-23 review found that four plans (09-02, 09-04/09-07, 09-08, 09-10) had picked up defects since they were written, and 09-09 needs a smaller update; PR 0 (#15, merged 2026-11-07) amended the plan text before any code runs.
 Last activity: 2026-10-23 — independent readiness review against master; decisions Q1–Q4 taken (see Session Continuity); execution re-sequenced to one PR per plan.
 
@@ -193,7 +193,7 @@ The user delegated these to an independent Opus review in their own words ("zdec
 | 4 | 09-07 | bid-modal meters, `EmeraldGauge` deleted | user merges |
 | 5 | 09-05 | orchard lighting, particle layer | user merges |
 | 6 | 09-08 | machine phases | user merges |
-| 7 | 09-09 | building slots | user merges |
+| 7 | 09-09 | building slots (UX-14) | **built 2026-11-29, PR open, awaiting Playground check and merge**; built before 09-05/07/08, so the entity loop in `ImperialOrchard.tsx` may conflict with them |
 | 8 | 09-10 | building mode in the dock | user merges |
 | 9 | `docs/phase9-close` | verification and bookkeeping; no version bump (v1.0 is not closing) | user merges |
 
