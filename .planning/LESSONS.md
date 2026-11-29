@@ -94,6 +94,12 @@ Format: `### <short rule>` / **Was:** what I believed / **Actually:** what was t
 **Actually:** no z-order fix helps when the sprite itself covers the tile. Removing the ring was the fix.
 **Rule:** decoration that occludes an interactive entity is a bug, not a layering problem.
 
+### Look at a placement with the NEIGHBOURS present, and give an `<img>` in the world an explicit `maxWidth`
+
+**Was:** plan 09-09 put buildings on the NE border and every check (unit geometry, one-parcel screenshot) passed.
+**Actually:** with two parcels, parcel 2 occupies the NE side and the buildings sat inside its canopy. Separately, the first render drew nothing at all: the world wrapper is 0px wide and a global `img { max-width: 100% }` collapsed the sprite to 0x0, with no error.
+**Rule:** screenshot a layout feature with the most neighbours the layout allows (4 parcels), not the minimal case. Anything `<img>` in the orchard world needs `maxWidth: 'none'`, and its e2e must assert a non-zero rendered size, not just that the element exists.
+
 ## Sprites and assets
 
 ### Extract sprites by connected components, not hand-tuned bounding boxes
