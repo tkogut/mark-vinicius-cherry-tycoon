@@ -42,6 +42,17 @@ export const TREE_REFERENCE_DENSITY = 100; // trees per hectare that set the bas
 export const TREE_MAX_DENSITY = 400; // trees per hectare, the planting cap
 export const TREE_ABOVE_REFERENCE_DIVISOR = 600; // (400 - 100) / 600 = +0.5 at the cap
 
+/**
+ * How many more trees can be planted on a parcel: its capacity (400 per hectare, `plantTrees` in
+ * main.mo) minus the trees already there, and what the cash pays for at `TREE_PLANTING_COST` each.
+ * Never negative. The planting modal used to cap this at a fixed 200 and divide the cash by 50.
+ */
+export const maxPlantableTrees = (parcel: Pick<CherryParcel, 'size' | 'plantedTrees'>, cash: bigint): number => {
+    const capacity = Math.floor(Number(parcel.size) * TREE_MAX_DENSITY) - Number(parcel.plantedTrees);
+    const affordable = Number(cash / BigInt(TREE_PLANTING_COST));
+    return Math.max(0, Math.min(capacity, affordable));
+};
+
 /** Age of a cohort planted in `yearPlanted` (= seasonNumber / 4 when planted). Never negative. */
 export const treeCohortAge = (seasonNumber: number, yearPlanted: number): number =>
     Math.max(0, Math.floor(seasonNumber / 4) - yearPlanted);

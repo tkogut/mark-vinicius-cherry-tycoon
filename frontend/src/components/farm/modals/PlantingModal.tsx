@@ -101,7 +101,7 @@ export const PlantingModal: React.FC<PlantingModalProps> = ({
                         Choose how many trees to plant in this parcel.
                         <br />
                         <span className="text-xs text-slate-500">
-                            Each tree costs 50 cash. Max capacity: {maxTrees} trees.
+                            Each tree costs {TREE_PLANTING_COST} PLN. You can plant up to {maxTrees} more trees here.
                         </span>
                     </DialogDescription>
                 </DialogHeader>

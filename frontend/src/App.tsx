@@ -36,7 +36,7 @@ import { FarmStatsModal } from "@/components/farm/modals/FarmStatsModal"
 import { HiringModal } from "@/components/farm/HiringModal"
 import { useInstallPrompt } from "@/utils/pwa"
 import { useToast } from "@/components/ui/use-toast"
-import { calculateYieldBreakdown, getUpkeepDrift, FERTILIZER_TYPES, maxStorageCapacity, countUnharvestedParcels } from "@/lib/gameLogic"
+import { calculateYieldBreakdown, getUpkeepDrift, FERTILIZER_TYPES, maxStorageCapacity, countUnharvestedParcels, maxPlantableTrees } from "@/lib/gameLogic"
 import { PhaseIndicator } from "@/components/season/PhaseIndicator"
 import { WeatherEventModal, WeatherEventType } from "@/components/season/WeatherEventModal"
 import { WeatherOverlay } from "@/components/season/WeatherOverlay"
@@ -331,8 +331,9 @@ function AppContent() {
     };
 
     // Calculate max trees based on cash (50 per tree)
-    const maxAffordableTrees = Number(stats.cash / 50n);
-    const maxPlantable = Math.max(0, Math.min(200, maxAffordableTrees));
+    // Capacity of the parcel being planted (400 trees per hectare, minus what is there) and what the cash pays for
+    const plantingParcel = farm?.parcels.find(p => p.id === selectedParcelId);
+    const maxPlantable = plantingParcel ? maxPlantableTrees(plantingParcel, stats.cash) : 0;
 
     // Track the last seen weather event ID or timestamp to trigger modal only once
     const lastEventRef = useRef<string | null>(null);
