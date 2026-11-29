@@ -46,6 +46,12 @@ import {
     getFertilizerCost,
     isSyntheticFertilizer,
     consumesOrganicTreatment,
+    treeCohortAge,
+    matureEquivalentTrees,
+    treeDensityFactor,
+    TREE_REFERENCE_DENSITY,
+    TREE_MAX_DENSITY,
+    TREE_ABOVE_REFERENCE_DIVISOR,
     organicSaleKg,
     organicConversionSeasonNumber,
     ORGANIC_CONVERSION_SEASONS,
@@ -1451,5 +1457,80 @@ describe('economy parity: organic certification takes two years, the premium is 
         expect(mo).toContain(`farm.seasonNumber >= p.organicConversionSeason + ${ORGANIC_CONVERSION_SEASONS - 1}`);
         expect(mo).toContain('organicShare');
         expect(mo).not.toMatch(/hasOrganicCertified\s*:=\s*true/); // the any-parcel-certified flag (ECON-22) is gone
+    });
+});
+
+describe('economy parity: orchard maturation functions (plan 004, GEO-05 / GEO-07, not wired yet)', () => {
+    // Independent transcription of game_logic.mo's treeCohortAge, matureEquivalentTrees and
+    // treeDensityFactor, written with its own age curve so it shares no line with the mirror.
+    const txAgeMod = (age: number) => (age === 0 ? 0 : age === 1 ? 0.33 : age === 2 ? 0.66 : age <= 40 ? 1.0 : 0.0);
+    const txCohortAge = (seasonNumber: number, yearPlanted: number) => { const y = Math.floor(seasonNumber / 4); return y >= yearPlanted ? y - yearPlanted : 0; };
+    const txMeq = (legacy: number, legacyAge: number, cohorts: Array<[number, number]>, sn: number) =>
+        legacy * txAgeMod(legacyAge) + cohorts.reduce((s, [y, c]) => s + c * txAgeMod(txCohortAge(sn, y)), 0);
+    const txD = (d: number) => (d <= 100 ? d / 100 : 1 + (Math.min(d, 400) - 100) / 600);
+
+    // The starter soil: 25 t/ha x fertility 0.7 x county Opole 1.08 = 18.9 t/ha at D = 1.
+    const POTENTIAL_T_PER_HA = 25 * 0.7 * 1.08;
+    const potentialKg = (sizeHa: number, meq: number) => POTENTIAL_T_PER_HA * 1000 * sizeHa * treeDensityFactor(meq / sizeHa);
+
+    it('cohort age counts the same yearly tick as treeAge and is never negative', () => {
+        // planted in Spring of year 0 (season 1), harvested each Summer (season 4k + 2)
+        expect([2, 6, 10, 14].map((sn) => treeCohortAge(sn, 0))).toEqual([0, 1, 2, 3]);
+        expect(treeCohortAge(2, 5)).toBe(0); // a cohort "planted in the future" is age 0, not a negative age
+        for (let sn = 1; sn <= 60; sn++) for (const y of [0, 1, 4, 9]) expect(treeCohortAge(sn, y)).toBe(txCohortAge(sn, y));
+    });
+
+    it('mature-equivalent trees match the transcription, and a dead cohort (over 40) counts for nothing', () => {
+        for (let sn = 1; sn <= 200; sn += 7) {
+            const cohorts: Array<[number, number]> = [[0, 50], [3, 120], [10, 30]];
+            expect(matureEquivalentTrees(40, 5, cohorts, sn)).toBeCloseTo(txMeq(40, 5, cohorts, sn), 9);
+        }
+        expect(matureEquivalentTrees(0, 0, [[0, 100]], 4 * 41 + 2)).toBe(0); // age 41
+        expect(matureEquivalentTrees(0, 0, [[0, 100]], 4 * 40 + 2)).toBe(100); // age 40 still bears
+        expect(matureEquivalentTrees(10, 41, [], 2)).toBe(0); // dead legacy trees
+    });
+
+    it('density factor: 1.0 at 100/ha, 1.5 at 400/ha, linear below, 1/6 per tree above, capped', () => {
+        expect(TREE_REFERENCE_DENSITY).toBe(100);
+        expect(TREE_MAX_DENSITY).toBe(400);
+        expect(TREE_ABOVE_REFERENCE_DIVISOR).toBe(600);
+        expect(treeDensityFactor(0)).toBe(0);
+        expect(treeDensityFactor(1)).toBeCloseTo(0.01, 12); // one tree on a hectare: 1% (hole 3)
+        expect(treeDensityFactor(100)).toBe(1.0);
+        expect(treeDensityFactor(400)).toBeCloseTo(1.5, 12);
+        expect(treeDensityFactor(1000)).toBeCloseTo(1.5, 12); // capped
+        expect(treeDensityFactor(106) - treeDensityFactor(100)).toBeCloseTo(1 / 100, 12); // six extra trees add one tree's worth
+        for (let d = 0; d <= 500; d += 3.7) expect(treeDensityFactor(d)).toBeCloseTo(txD(d), 12);
+    });
+
+    // The plan's year-by-year table (hand arithmetic, to be re-measured on a replica in PR1).
+    it('starter + 150 infill: 9,450 / 11,009 / 12,569 / 14,175 kg of potential for years 0..3', () => {
+        const kg = [2, 6, 10, 14].map((sn) => potentialKg(0.5, matureEquivalentTrees(50, 5, [[0, 150]], sn)));
+        [9450, 11009, 12569, 14175].forEach((expected, i) => expect(kg[i], `year ${i}`).toBeCloseTo(expected, -0.5));
+        expect(potentialKg(0.5, 50)).toBeCloseTo(9450, 6); // the starter alone: unchanged, exactly
+    });
+
+    it('dense 1 ha (400 trees) ramps 0 / 19.9 / 24.1 / 28.4 t; sparse 1 ha (100 trees) 0 / 6.2 / 12.5 / 18.9 t', () => {
+        const dense = [2, 6, 10, 14].map((sn) => potentialKg(1, matureEquivalentTrees(0, 0, [[0, 400]], sn)) / 1000);
+        const sparse = [2, 6, 10, 14].map((sn) => potentialKg(1, matureEquivalentTrees(0, 0, [[0, 100]], sn)) / 1000);
+        [0, 19.9, 24.1, 28.4].forEach((e, i) => expect(dense[i], `dense ${i}`).toBeCloseTo(e, 1));
+        [0, 6.2, 12.5, 18.9].forEach((e, i) => expect(sparse[i], `sparse ${i}`).toBeCloseTo(e, 1));
+    });
+
+    it('one tree on a hectare yields at most 1% of 400 trees (the one-tree exploit, hole 3)', () => {
+        const one = potentialKg(1, matureEquivalentTrees(1, 5, [], 2));
+        const full = potentialKg(1, matureEquivalentTrees(400, 5, [], 2));
+        expect(one / full).toBeLessThanOrEqual(0.01 / 1.5 + 1e-9);
+    });
+
+    it('keeps the constants and the formula in step with game_logic.mo', () => {
+        const mo = readFileSync(resolve(REPO_ROOT, 'backend/game_logic.mo'), 'utf8');
+        for (const needle of [
+            'TREE_REFERENCE_DENSITY : Float = 100.0;',
+            'TREE_MAX_DENSITY : Float = 400.0;',
+            'TREE_ABOVE_REFERENCE_DIVISOR : Float = 600.0;',
+            '1.0 + (capped - TREE_REFERENCE_DENSITY) / TREE_ABOVE_REFERENCE_DIVISOR',
+            'let year = seasonNumber / 4;',
+        ]) expect(mo, `game_logic.mo should contain: ${needle}`).toContain(needle);
     });
 });
