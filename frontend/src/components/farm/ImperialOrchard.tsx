@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu
 import { FertilizerTypeMenu } from './FertilizerTypeMenu';
 import { FertilizerType } from '@/lib/gameLogic';
 import { isActionAllowed, type GameAction, type SeasonPhase } from '@/config/phaseConstants';
+import { parcelTreeSummary } from '@/lib/gameLogic';
 
 interface ImperialOrchardProps {
     parcels: any[];
@@ -30,6 +31,8 @@ interface ImperialOrchardProps {
     totalCherries?: number;
     maxCapacity?: number;
     seasonNumber?: number;
+    /** Plan 004 PR2: each parcel's tree cohorts (year planted, count), to tell bearing from young trees. */
+    cohortsById?: Record<string, ReadonlyArray<readonly [number, number]>>;
     /**
      * The GAME phase (Hiring ... Planning) the radial menu gates its buttons on, through the
      * same `isActionAllowed` that `App.tsx` uses before it dispatches (UX-12). Required, not
@@ -978,7 +981,7 @@ const advanceNpc = (prev: NpcState, cfg: NpcConfig): NpcState => {
             const snapped = { ...prev, r: wp.r, c: wp.c, route: rest };
             return rest.length === 0 ? arrive(snapped) : snapped;};
 
-export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, season, hiredLabor, county = 'Opolski', onAction, automationConfig, totalCherries = 0, maxCapacity = 10000, seasonNumber = 1, currentPhase }) => {
+export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, season, hiredLabor, county = 'Opolski', onAction, automationConfig, totalCherries = 0, maxCapacity = 10000, seasonNumber = 1, currentPhase, cohortsById }) => {
 
     // Safety fallback for empty parcels during initialization
     const displayParcels = parcels && parcels.length > 0 ? parcels : [{ id: 'empty-1', plantedTrees: 0, quality: 0 }];
@@ -1004,8 +1007,19 @@ export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, seaso
         const locationLabel = region
             ? [region.commune, region.county, provinceLabel].filter(Boolean).join(', ')
             : (county || null);
-        return { totalTrees, avgFertility, avgHumidity, locationLabel };
-    }, [displayParcels, county]);
+        // Plan 004 PR2: how many of those trees bear fruit now and how many are still young
+        let bearingTrees = 0;
+        let youngTrees = 0;
+        let yearsToFull = 0;
+        for (const p of displayParcels) {
+            if (!p?.plantedTrees || typeof p.size !== 'number') continue;
+            const t = parcelTreeSummary(p, cohortsById?.[p.id] ?? [], seasonNumber);
+            bearingTrees += t.bearing;
+            youngTrees += t.young;
+            yearsToFull = Math.max(yearsToFull, t.yearsToFull);
+        }
+        return { totalTrees, bearingTrees, youngTrees, yearsToFull, avgFertility, avgHumidity, locationLabel };
+    }, [displayParcels, county, cohortsById, seasonNumber]);
 
     const [selectedParcel, setSelectedParcel] = useState<{ id: string, screenX: number, screenY: number, parcel: any } | null>(null);
     const [selectedEntity, setSelectedEntity] = useState<any>(null);
@@ -1599,6 +1613,14 @@ export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, seaso
                             <Trees className="h-3 w-3 text-[var(--brass-primary)] flex-shrink-0" />
                             <span className="text-slate-300">{orchardSummary.totalTrees.toLocaleString()} trees</span>
                         </div>
+                        {orchardSummary.totalTrees > 0 && orchardSummary.youngTrees > 0 && (
+                            <div className="flex items-center gap-2 text-[10px] font-mono" data-orchard-trees>
+                                <Sprout className="h-3 w-3 text-[var(--emerald-glow)] flex-shrink-0" />
+                                <span className="text-slate-300">
+                                    {orchardSummary.bearingTrees.toLocaleString()} bearing · {orchardSummary.youngTrees.toLocaleString()} young (full crop in {orchardSummary.yearsToFull} {orchardSummary.yearsToFull === 1 ? 'yr' : 'yrs'})
+                                </span>
+                            </div>
+                        )}
                         {orchardSummary.locationLabel && (
                             <div className="flex items-center gap-2 text-[10px] font-mono">
                                 <MapPin className="h-3 w-3 text-[var(--brass-primary)] flex-shrink-0" />

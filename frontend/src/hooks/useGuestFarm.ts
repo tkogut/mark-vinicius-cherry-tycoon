@@ -22,6 +22,7 @@ import {
     BASE_RETAIL_PRICE,
     BASE_SPOT_PRICE,
 } from '@/lib/gameLogic';
+import { addGuestCohort, getGuestCohorts } from '@/lib/guestCohorts';
 import { useQueryClient } from '@tanstack/react-query';
 import { FARM_QUERY_KEY } from '@/hooks/useFarm';
 
@@ -164,6 +165,7 @@ export function useGuestFarm() {
     // -------------------------------------------------------------
 
     const mockPlantTrees = useCallback(async ({ parcelId, amount }: { parcelId: string; amount: number }) => {
+        const f0 = localFarm;
         mutateLocal(f => {
             const pIdx = f.parcels.findIndex(p => p.id === parcelId);
             if (pIdx >= 0) {
@@ -177,8 +179,12 @@ export function useGuestFarm() {
             }
             return f;
         });
+        // Plan 004: the new trees are a cohort of their own, outside the updater (it must stay pure)
+        if (f0 && amount > 0 && f0.cash >= BigInt(amount * TREE_PLANTING_COST)) {
+            addGuestCohort(parcelId, Math.floor(Number(f0.seasonNumber) / 4), amount);
+        }
         return "Trees planted";
-    }, [mutateLocal]);
+    }, [localFarm, mutateLocal]);
 
     const mockWaterParcel = useCallback(async (parcelId: string) => {
         mutateLocal(f => {
@@ -243,11 +249,18 @@ export function useGuestFarm() {
     const guestHarvest = useRef<{ season: bigint; kg: number } | null>(null);
 
     const mockHarvestCherries = useCallback(async (parcelId: string) => {
+        // Plan 004: a parcel with no bearing tree is rejected, as the canister does, before any state changes
+        const f0 = localFarm;
+        const parcel0 = f0?.parcels.find(p => p.id === parcelId);
+        if (f0 && parcel0) {
+            const preview = calculateYieldBreakdown(parcel0, f0.infrastructure, null, null, 1.0, getGuestCohorts(parcelId), Number(f0.seasonNumber));
+            if (preview.parcelYield <= 0) throw new Error("No bearing trees: young trees bear from next season, or the trees have died (over 40 years).");
+        }
         let harvestedAmount = 0n;
         mutateLocal(f => {
             const pIdx = f.parcels.findIndex(p => p.id === parcelId);
             if (pIdx >= 0) {
-                const yieldBreakdown = calculateYieldBreakdown(f.parcels[pIdx], f.infrastructure);
+                const yieldBreakdown = calculateYieldBreakdown(f.parcels[pIdx], f.infrastructure, null, null, 1.0, getGuestCohorts(parcelId), Number(f.seasonNumber));
                 harvestedAmount = BigInt(Math.floor(yieldBreakdown.parcelYield));
                 if (f.parcels[pIdx].organicCertified) {
                     f.inventory.organicCherries += harvestedAmount;

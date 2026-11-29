@@ -27,12 +27,15 @@ const gamePhase = params.get('phase') ?? 'Growth';
 // warning be exercised through the radial-menu entry point in a real browser
 // (e.g. /harness.html?organic=true).
 const isOrganic = params.get('organic') === 'true';
+// Plan 004 PR2: ?young=N makes N of each parcel's trees a cohort planted this year (not bearing yet).
+const youngTrees = Math.min(plantedTrees, Number(params.get('young') ?? 0));
 
 /** Mock parcel matching the shape ImperialOrchard reads (id/size/plantedTrees/soil). */
 const makeParcel = (i: number) => ({
     id: `harness-parcel-${i + 1}`,
     size: 0.5,
-    plantedTrees,
+    plantedTrees: BigInt(plantedTrees),
+    treeAge: 5n,
     quality: 0.8,
     humidity: 0.45 + i * 0.1,
     fertility: 0.55 + i * 0.05,
@@ -41,6 +44,10 @@ const makeParcel = (i: number) => ({
 });
 
 const parcels = Array.from({ length: sectors }, (_, i) => makeParcel(i));
+const SEASON_NUMBER = 3; // year 0, so a cohort of year 0 is 0 years old
+const cohortsById = youngTrees > 0
+    ? Object.fromEntries(parcels.map((p) => [p.id, [[0, youngTrees]] as const]))
+    : {};
 
 const App = () => (
     <div style={{ width: '100vw', height: '100vh', background: '#140e0c' }}>
@@ -56,7 +63,8 @@ const App = () => (
             automationConfig={{ hasHarvesters: true, hasTractor: true, hasSprayer: true, hasPruner: true }}
             totalCherries={2400}
             maxCapacity={10000}
-            seasonNumber={3}
+            seasonNumber={SEASON_NUMBER}
+            cohortsById={cohortsById}
             currentPhase={gamePhase}
         />
     </div>

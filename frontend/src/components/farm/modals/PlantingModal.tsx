@@ -14,7 +14,8 @@ import { Sprout, AlertCircle, AlertTriangle } from 'lucide-react';
 import { useToast } from "@/components/ui/use-toast";
 import { useStability } from '@/hooks/useFarm';
 import { cn } from '@/lib/utils';
-import { TREE_PLANTING_COST } from '@/lib/gameLogic';
+import { TREE_PLANTING_COST, TREE_REFERENCE_DENSITY, plantingPreview } from '@/lib/gameLogic';
+import type { CherryParcel, Infrastructure } from '@/declarations/backend.did';
 
 interface PlantingModalProps {
     isOpen: boolean;
@@ -22,6 +23,11 @@ interface PlantingModalProps {
     onConfirm: (amount: number) => Promise<void>;
     maxTrees: number; // e.g. based on parcel size or cash
     userCash: bigint;
+    /** Plan 004 PR2: the parcel being planted, its cohorts and the season number, for the yield preview. */
+    parcel?: CherryParcel;
+    cohorts?: ReadonlyArray<readonly [number, number]>;
+    seasonNumber?: number;
+    infrastructure?: Infrastructure[];
 }
 
 export const PlantingModal: React.FC<PlantingModalProps> = ({
@@ -29,7 +35,11 @@ export const PlantingModal: React.FC<PlantingModalProps> = ({
     onClose,
     onConfirm,
     maxTrees,
-    userCash
+    userCash,
+    parcel,
+    cohorts = [],
+    seasonNumber,
+    infrastructure = [],
 }) => {
     const [amount, setAmount] = useState<string>('');
     const [loading, setLoading] = useState(false);
@@ -123,6 +133,31 @@ export const PlantingModal: React.FC<PlantingModalProps> = ({
                                     {(parseInt(amount) * TREE_PLANTING_COST).toLocaleString()} PLN
                                 </span>
                             </div>
+
+                            {parcel && seasonNumber !== undefined && parseInt(amount) > 0 && (() => {
+                                const extra = parseInt(amount);
+                                const rows = plantingPreview(parcel, cohorts, seasonNumber, extra, infrastructure);
+                                const density = (Number(parcel.plantedTrees) + extra) / parcel.size;
+                                return (
+                                    <div className="space-y-2 px-4 py-3 bg-slate-950/50 rounded-lg border border-slate-800" data-planting-preview>
+                                        <div className="flex justify-between text-[11px]">
+                                            <span className="text-slate-500 uppercase font-bold tracking-wider text-[10px]">Density after planting</span>
+                                            <span className="font-mono text-slate-200" data-preview="density">{Math.round(density)} / ha</span>
+                                        </div>
+                                        <div className="text-[10px] uppercase font-bold tracking-wider text-slate-500">Expected harvest (before weather and labour)</div>
+                                        {rows.map((r) => (
+                                            <div key={r.yearsAhead} className="flex justify-between text-[11px]">
+                                                <span className="text-slate-400">{r.yearsAhead === 0 ? 'This summer' : `In ${r.yearsAhead} year${r.yearsAhead === 1 ? '' : 's'}`}</span>
+                                                <span className="font-mono text-slate-200" data-preview={`year-${r.yearsAhead}`}>{r.kg.toLocaleString('en-US')} kg</span>
+                                            </div>
+                                        ))}
+                                        <p className="text-[10px] leading-relaxed text-slate-500">
+                                            New trees bear a third of a crop in their first full year and a full crop from the third.
+                                            Trees above {TREE_REFERENCE_DENSITY} per hectare add only a sixth as much as the first {TREE_REFERENCE_DENSITY}.
+                                        </p>
+                                    </div>
+                                );
+                            })()}
 
                             {(Number(userCash) - (parseInt(amount) * TREE_PLANTING_COST) < estimatedSurvivalCost) && Number(userCash) >= (parseInt(amount) * TREE_PLANTING_COST) && (
                                 <div className="flex items-start gap-2 p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg">

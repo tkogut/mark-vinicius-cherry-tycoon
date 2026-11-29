@@ -69,7 +69,7 @@ describe('App wiring', () => {
     const app = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8');
     it('asks before advancing out of the Harvest phase', () => {
         expect(app).toContain("currentPhase === 'Harvest'");
-        expect(app).toContain('countUnharvestedParcels(farm.parcels, farm.infrastructure, farm.seasonNumber)');
+        expect(app).toContain('countUnharvestedParcels(farm.parcels, farm.infrastructure, farm.seasonNumber, cohortsById)');
         expect(app).toContain('onClick={handleNextPhase}');
         expect(app).toContain('if (unharvestedParcelCount > 0) setSkipHarvestOpen(true);');
         // the only direct advance left is the dialog's "Skip the harvest" and the else branch
