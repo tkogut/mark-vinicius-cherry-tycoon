@@ -262,12 +262,15 @@ function turnPieces(ground: readonly SectorGround[]): RoadPiece[] {
     return out;
 }
 
-/** Where a building's spur meets its door: this far in front of the anchor, on the +row (south-west) side the sprites face. */
-export const DOOR_OFFSET = 0.3;
+/** Half width of a spur to a building, in tiles. */
 export const BUILDING_SPUR_HALF = 0.2;
-/** A door that faces away from the road is reached down the side of the building (to its +col side). */
-export const BUILDING_SIDE_LEG = 0.9;
 
+/**
+ * The spur to a building: the SHORTEST straight link from the nearest road (the one on the orchard side) to the
+ * building's base. It leaves the road at a right angle, runs along the single axis between road and slot, and
+ * STOPS at the anchor (the bottom centre of the sprite, which is drawn over it): nothing behind, beside or beyond
+ * the building. Its length is the distance from the road's centre line to the anchor.
+ */
 function buildingSpurPieces(
     ground: readonly SectorGround[], slots: Readonly<Record<string, TilePoint>>, sector: number,
 ): RoadPiece[] {
@@ -289,26 +292,20 @@ function buildingSpurPieces(
         }
         if (!best) continue;
         const lane = laneMid(best);
-        const doorRow = s.row + DOOR_OFFSET;
         if (EDGE_DEFS[best.edge].axis === 'col') {
-            // the road runs along the rows: one short straight spur across the lawn to the door
-            const c0 = Math.min(s.col - h, lane), c1 = Math.max(s.col + h, lane);
+            // the road runs along the rows: the spur runs along the cols, from the lane to the anchor
             out.push({ kind: 'building', sector, building: name, axis: 'col',
-                rect: { r0: doorRow - h, r1: doorRow + h, c0, c1 }, line: { across: doorRow, from: c0, to: c1 } });
+                rect: { r0: s.row - h, r1: s.row + h, c0: Math.min(lane, s.col), c1: Math.max(lane, s.col) },
+                line: { across: s.row, from: Math.min(lane, s.col), to: Math.max(lane, s.col) } });
         } else {
-            // the road runs along the cols and the door faces away from it: down the side of the building, then in
-            const leg = s.col + BUILDING_SIDE_LEG;
-            const r0 = Math.min(lane, doorRow + h), r1 = Math.max(lane, doorRow + h);
+            // the road runs along the cols: the spur runs along the rows, from the lane to the anchor
             out.push({ kind: 'building', sector, building: name, axis: 'row',
-                rect: { r0, r1, c0: leg - h, c1: leg + h }, line: { across: leg, from: r0, to: r1 } });
-            out.push({ kind: 'building', sector, building: name, axis: 'col',
-                rect: { r0: doorRow - h, r1: doorRow + h, c0: s.col - h, c1: leg + h },
-                line: { across: doorRow, from: s.col - h, to: leg } });
+                rect: { r0: Math.min(lane, s.row), r1: Math.max(lane, s.row), c0: s.col - h, c1: s.col + h },
+                line: { across: s.col, from: Math.min(lane, s.row), to: Math.max(lane, s.row) } });
         }
     }
     return out;
 }
-
 /**
  * Every piece of the road network: the straight roads, the squares where they turn, and, for the slots passed
  * in (the caller restricts them to OWNED buildings), the spurs to the doors.

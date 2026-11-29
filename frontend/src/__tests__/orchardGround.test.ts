@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-    orchardGround, outerEdges, roadPieces, absoluteRect, rectContains as inRect, DOOR_OFFSET, requiredDepth, rectContains, rectCorners,
+    orchardGround, outerEdges, roadPieces, absoluteRect, rectContains as inRect, requiredDepth, rectContains, rectCorners,
     SECTOR_GAP_TILES, ROAD_OVERLAP, LAWN_DEPTH, SPUR_TILE, GRID_MIN, GRID_MAX,
     type ApronEdge,
 } from '@/config/orchardGround';
@@ -107,7 +107,7 @@ describe('apron geometry (UX-16)', () => {
         }
         // slot positions are the UX-14 ones
         expect(BUILDING_SLOT_TILES.warehouse).toEqual({ row: 0.5, col: -1.5 });
-        expect(BUILDING_SLOT_TILES.processingPlant).toEqual({ row: 8, col: -0.5 });
+        expect(BUILDING_SLOT_TILES.processingPlant).toEqual({ row: 8, col: 0.5 });
     });
 
     it('the road never runs under a building slot', () => {
@@ -117,7 +117,7 @@ describe('apron geometry (UX-16)', () => {
 
     it('slots only deepen the lawn of the sector that draws the buildings', () => {
         const g = ground(4);
-        expect(g[0].aprons.find((a) => a.edge === 'SW')!.depth).toBe(5);
+        expect(g[0].aprons.find((a) => a.edge === 'SW')!.depth).toBe(4);
         expect(g[2].aprons.find((a) => a.edge === 'SW')!.depth).toBe(LAWN_DEPTH);
         expect(requiredDepth('NE', slots)).toBe(LAWN_DEPTH);
     });
@@ -229,7 +229,7 @@ describe('road network (UX-16)', () => {
         }
     });
 
-    it('building spurs exist only for owned buildings, reach the door side, and stay on the lawn', () => {
+    it('building spurs exist only for owned buildings and stay on the lawn', () => {
         expect(pieces(1, {}).filter((p) => p.kind === 'building')).toHaveLength(0);
         const one = pieces(1, { warehouse: BUILDING_SLOT_TILES.warehouse });
         expect(one.filter((p) => p.kind === 'building')).toHaveLength(1);
@@ -237,25 +237,44 @@ describe('road network (UX-16)', () => {
         const g = ground(1)[0];
         for (const name of Object.keys(BUILDING_SLOT_TILES)) {
             const mine = all.filter((p) => p.kind === 'building' && p.building === name);
-            expect(mine.length, name).toBeGreaterThan(0);
-            const slot = (BUILDING_SLOT_TILES as Record<string, { row: number; col: number }>)[name];
-            // one rect reaches the door point: a little south-west (+row) of the anchor
-            expect(mine.some((p) => inRect(p.rect, { row: slot.row + DOOR_OFFSET, col: slot.col })), `${name} reaches its door`).toBe(true);
-            // and the spur is connected to a road
-            const roads = all.filter((p) => p.kind === 'road');
-            expect(mine.some((m) => roads.some((r) => overlap(m.rect, r.rect))), `${name} touches a road`).toBe(true);
-            for (const m of mine) for (const c of [[m.rect.r0, m.rect.c0], [m.rect.r1, m.rect.c1]]) {
+            expect(mine, name).toHaveLength(1);
+            for (const c of [[mine[0].rect.r0, mine[0].rect.c0], [mine[0].rect.r1, mine[0].rect.c1]]) {
                 expect(g.aprons.some((a) => inRect(a.lawn, { row: c[0], col: c[1] })), `${name} spur on lawn`).toBe(true);
             }
         }
     });
 
-    it('the moved Social Facilities slot (one tile south: +1 row, +1 col) is on the lawn, not the road', () => {
-        expect(BUILDING_SLOT_TILES.socialFacilities).toEqual({ row: 9, col: 4 });
-        const g = ground(1)[0];
-        const sw = g.aprons.find((a) => a.edge === 'SW')!;
-        expect(inRect(sw.lawn, BUILDING_SLOT_TILES.socialFacilities)).toBe(true);
-        expect(inRect(sw.road, BUILDING_SLOT_TILES.socialFacilities)).toBe(false);
-        expect(sw.depth).toBeGreaterThanOrEqual(5);
+    it('a spur is the shortest straight link from the road to the building base: it stops at the anchor, never beyond', () => {
+        const all = pieces(1, { ...BUILDING_SLOT_TILES });
+        const roads = all.filter((p) => p.kind === 'road');
+        for (const [name, slot] of Object.entries(BUILDING_SLOT_TILES) as [string, { row: number; col: number }][]) {
+            const spur = all.find((p) => p.kind === 'building' && p.building === name)!;
+            // the road it leaves is the nearest one, and the spur touches it
+            const road = roads.find((r) => overlap(spur.rect, r.rect))!;
+            expect(road, `${name} touches a road`).toBeDefined();
+            const alongCols = spur.axis === 'col'; // the spur runs along the cols, from a road running along the rows
+            const lane = alongCols ? (road.rect.c0 + road.rect.c1) / 2 : (road.rect.r0 + road.rect.r1) / 2;
+            const anchor = alongCols ? slot.col : slot.row;
+            const lo = alongCols ? spur.rect.c0 : spur.rect.r0, hi = alongCols ? spur.rect.c1 : spur.rect.r1;
+            // length equals the road-to-anchor distance, and one end IS the anchor: nothing behind it
+            expect(hi - lo, `${name} length`).toBeCloseTo(Math.abs(lane - anchor), 9);
+            expect([lo, hi], `${name} ends at the anchor`).toContain(anchor);
+            // and it is a single straight rect centred on the anchor across its axis
+            const crossLo = alongCols ? spur.rect.r0 : spur.rect.c0, crossHi = alongCols ? spur.rect.r1 : spur.rect.c1;
+            expect((crossLo + crossHi) / 2, `${name} centred on the slot`).toBeCloseTo(alongCols ? slot.row : slot.col, 9);
+            // the road lies on the orchard side: nearer the planted grid than the anchor
+            const grid = (r: { row: number; col: number }) => Math.max(0, -0.5 - r.col, r.col - 4.5) + Math.max(0, -0.5 - r.row, r.row - 4.5);
+            expect(grid(alongCols ? { row: slot.row, col: lane } : { row: lane, col: slot.col }), `${name} road is on the orchard side`).toBeLessThan(grid(slot));
+        }
+    });
+
+    it('the south-west buildings sit one tile along the south-east axis (+col) from where they were, on the lawn, clear of the road', () => {
+        expect(BUILDING_SLOT_TILES.processingPlant).toEqual({ row: 8, col: 0.5 });
+        expect(BUILDING_SLOT_TILES.socialFacilities).toEqual({ row: 8, col: 4 });
+        const sw = ground(1)[0].aprons.find((a) => a.edge === 'SW')!;
+        for (const t of [BUILDING_SLOT_TILES.processingPlant, BUILDING_SLOT_TILES.socialFacilities]) {
+            expect(inRect(sw.lawn, t)).toBe(true);
+            expect(inRect(sw.road, t)).toBe(false);
+        }
     });
 });

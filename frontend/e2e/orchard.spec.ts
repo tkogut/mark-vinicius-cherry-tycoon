@@ -709,7 +709,7 @@ test.describe('orchard aprons: lawns and access roads (UX-16)', () => {
         }
     });
 
-    test('spurs lead to OWNED buildings only, ending at the door side of each sprite', async ({ page }) => {
+    test('spurs lead to OWNED buildings only, straight from the orchard-side road to the base of each sprite', async ({ page }) => {
         await open(page, { sectors: 1, season: 'Summer' });
         expect(await roads(page).getAttribute('data-road-buildings')).toBe('');
         expect((await pieceCounts(page)).building).toBe(0);
@@ -720,21 +720,33 @@ test.describe('orchard aprons: lawns and access roads (UX-16)', () => {
         await open(page, { sectors: 1, season: 'Summer', buildings: ALL });
         await expect(page.locator('img[data-building]')).toHaveCount(4);
         expect(await roads(page).getAttribute('data-road-buildings')).toBe('warehouse,coldStorage,processingPlant,socialFacilities');
-        const doors = await page.evaluate(() => {
+        // Each spur runs from the road on the ORCHARD side to the building's base and stops at its anchor
+        // (bottom centre of the sprite): gravel just on the road side of the anchor, nothing just beyond it.
+        const probes = await page.evaluate(() => {
             const c = document.querySelector<HTMLCanvasElement>('canvas[data-roads]')!;
             const b = c.getBoundingClientRect();
+            const px = (x: number, y: number) => {
+                const d = c.getContext('2d')!.getImageData(Math.round((x - b.left) * c.width / b.width), Math.round((y - b.top) * c.height / b.height), 1, 1).data;
+                return d[3] > 200 ? [d[0], d[1], d[2]] : null;
+            };
             return Array.from(document.querySelectorAll<HTMLImageElement>('img[data-building]')).map((img) => {
                 const r = img.getBoundingClientRect();
                 const z = r.width / 134.4; // the sprite is 1.4 tiles wide
-                // sprites face south-west (+row): the door is 0.3 tile of row in front of the anchor
-                const x = r.left + r.width / 2 - 0.3 * 48 * z, y = r.bottom + 0.3 * 24 * z;
-                const d = c.getContext('2d')!.getImageData(Math.round((x - b.left) * c.width / b.width), Math.round((y - b.top) * c.height / b.height), 1, 1).data;
-                return { building: img.dataset.building, rgb: d[3] > 200 ? [d[0], d[1], d[2]] : null };
+                const ax = r.left + r.width / 2, ay = r.bottom;
+                // north-west buildings are reached from the +col side, south-west ones from the -row side
+                const nw = img.dataset.building === 'warehouse' || img.dataset.building === 'coldStorage';
+                const dir = nw ? { x: 48 * z, y: 24 * z } : { x: 48 * z, y: -24 * z };
+                return {
+                    building: img.dataset.building,
+                    toward: px(ax + 0.35 * dir.x, ay + 0.35 * dir.y),
+                    beyond: px(ax - 0.5 * dir.x, ay - 0.5 * dir.y),
+                };
             });
         });
-        for (const d of doors) {
-            expect(d.rgb, `no gravel at the door of ${d.building}`).not.toBeNull();
-            expect(d.rgb![0], `${d.building}: door is on gravel`).toBeGreaterThan(d.rgb![1]);
+        for (const d of probes) {
+            expect(d.toward, `no gravel between ${d.building} and the road`).not.toBeNull();
+            expect(d.toward![0], `${d.building}: the link is gravel`).toBeGreaterThan(d.toward![1]);
+            expect(d.beyond, `${d.building}: the spur runs past the building`).toBeNull();
         }
     });
 
