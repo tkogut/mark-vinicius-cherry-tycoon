@@ -10,6 +10,10 @@ import {
 import { drawGeometricBrassTree, drawGroundDecor, drawPathTile } from './geometricBrassTree';
 import { drawModernTractor, drawPrecisionSprayer, drawMechanicalShaker, drawBranchPruner, drawWorkerSturdyFacet, drawWorkerDynamicStride } from './orchardMachines';
 import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import {
+    buildBuildingEntities, depthKey, TREE_Z_OFFSET, BUILDING_WIDTH_IN_TILES, BUILDING_Y_OFFSET,
+    type OrchardBuildingsConfig,
+} from '@/config/buildingSlots';
 import { FertilizerTypeMenu } from './FertilizerTypeMenu';
 import { FertilizerType } from '@/lib/gameLogic';
 import { isActionAllowed, type GameAction, type SeasonPhase } from '@/config/phaseConstants';
@@ -28,6 +32,8 @@ interface ImperialOrchardProps {
     // are new — added 2026-08-03 alongside the Geometric Brass machine models (sketch 002).
     // All optional/undefined-safe so existing callers that only pass hasHarvesters keep working.
     automationConfig?: { hasHarvesters: boolean; hasTractor?: boolean; hasSprayer?: boolean; hasPruner?: boolean };
+    /** UX-14: owned buildings, drawn on the north-east border. Optional: nothing appears unless a caller opts in. */
+    buildingsConfig?: Partial<OrchardBuildingsConfig>;
     totalCherries?: number;
     maxCapacity?: number;
     seasonNumber?: number;
@@ -97,7 +103,7 @@ export const sectorOrigin = (sectorIdx: number) => {
 };
 
 // Helper to project grid coordinates (rows, cols) + sector offset to 2D screen coordinates
-const projectToIso = (row: number, col: number, sectorIdx: number = 0) => {
+export const projectToIso = (row: number, col: number, sectorIdx: number = 0) => {
     const base = {
         x: (col - row) * (TILE_W / 2),
         y: (col + row) * (TILE_H / 2)
@@ -983,7 +989,7 @@ const advanceNpc = (prev: NpcState, cfg: NpcConfig): NpcState => {
             const snapped = { ...prev, r: wp.r, c: wp.c, route: rest };
             return rest.length === 0 ? arrive(snapped) : snapped;};
 
-export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, season, hiredLabor, county = 'Opolski', onAction, automationConfig, totalCherries = 0, maxCapacity = 10000, seasonNumber = 1, currentPhase, cohortsById, supplies }) => {
+export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, season, hiredLabor, county = 'Opolski', onAction, automationConfig, buildingsConfig, totalCherries = 0, maxCapacity = 10000, seasonNumber = 1, currentPhase, cohortsById, supplies }) => {
 
     // Safety fallback for empty parcels during initialization
     const displayParcels = parcels && parcels.length > 0 ? parcels : [{ id: 'empty-1', plantedTrees: 0, quality: 0 }];
@@ -1243,7 +1249,7 @@ export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, seaso
                         x, y,
                         seed: (s * 100) + idx,
                         delay: (idx % 7) * -0.8,
-                        zIndex: s * 100000 + Math.round(y * 10) + 2
+                        zIndex: depthKey(s, y, TREE_Z_OFFSET)
                     });
                 }
             }
@@ -1303,8 +1309,16 @@ export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, seaso
             }
         }
 
+        // 6. Owned buildings (UX-14). Pushed ONCE, for sector 0 only: infrastructure is
+        // farm-level state in Types.PlayerFarm, not a per-parcel property, so repeating the
+        // buildings on every sector would misrepresent what the player owns. Slots, depth key
+        // and the sprite path all come from config/buildingSlots.ts and the shared resolver.
+        if (displayParcels[0] && sectorsCount > 0) {
+            entities.push(...buildBuildingEntities(buildingsConfig, season, projectToIso, 0));
+        }
+
         return entities;
-    }, [displayParcels, sectorsCount]);
+    }, [displayParcels, sectorsCount, buildingsConfig, season]);
 
     // Resolves an NpcState's world position, handling the on-bridge interpolation
     // the same way for workers, the helper, and (as of 2026-08-03) machines —
@@ -1541,6 +1555,32 @@ export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, seaso
                                                 seed={entity.machineType.length * 7}
                                             />
                                         </div>
+                                    );
+                                }
+
+                                if (entity.type === 'building') {
+                                    // A raster <img>, not a canvas: e2e selects it by data-building.
+                                    // Anchored bottom-centre on its slot tile. pointer-events-none: click
+                                    // behaviour is plan 09-10's scope, and a dead click target is the
+                                    // defect class this phase removes.
+                                    return (
+                                        <img
+                                            key={entity.key}
+                                            data-building={entity.buildingType}
+                                            src={entity.src}
+                                            alt=""
+                                            draggable={false}
+                                            className="absolute pointer-events-none select-none"
+                                            style={{
+                                                left: `${entity.x}px`,
+                                                top: `${entity.y + BUILDING_Y_OFFSET}px`,
+                                                width: `${BUILDING_WIDTH_IN_TILES * TILE_W}px`,
+                                                height: 'auto',
+                                                maxWidth: 'none', // the world wrapper is 0px wide; a global img max-width:100% would collapse the sprite to 0x0
+                                                transform: 'translate(-50%, -100%)',
+                                                zIndex: entity.zIndex,
+                                            }}
+                                        />
                                     );
                                 }
 

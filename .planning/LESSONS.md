@@ -32,9 +32,7 @@ Format: `### <short rule>` / **Was:** what I believed / **Actually:** what was t
 
 ### A passing component test does not show a bar you can see (09-04)
 
-**Was:** the Bar Meter and its 22 tests were green, so the dock looked finished.
-**Actually:** in the browser every track was invisible at 0% fill: the track token (`charcoal-light`) was the same colour as the panel it sat on. Tests assert `aria-valuenow`, never contrast. A second look at 768 px found the "Diagnostics" title and the Reserves caption clipped.
-**Rule:** any new visual primitive gets one look in a real browser at 0%, at a full value, and at 768 px before the PR is called ready. A bounded meter's track needs its own outline or a surface it contrasts with.
+**Rule:** any new visual primitive gets one look in a real browser at 0%, at a full value, and at 768 px before the PR is called ready. A bounded meter's track needs its own outline or a surface it contrasts with. Full story (invisible tracks, a clipped title): `docs/lessons-archive.md`.
 
 ## Tooling traps
 
@@ -93,6 +91,12 @@ Format: `### <short rule>` / **Was:** what I believed / **Actually:** what was t
 **Was:** the trees' elliptical brass base ring looked good and hid workers entirely.
 **Actually:** no z-order fix helps when the sprite itself covers the tile. Removing the ring was the fix.
 **Rule:** decoration that occludes an interactive entity is a bug, not a layering problem.
+
+### Look at a placement with the NEIGHBOURS present, and give an `<img>` in the world an explicit `maxWidth`
+
+**Was:** plan 09-09 put buildings on the NE border and every check (unit geometry, one-parcel screenshot) passed.
+**Actually:** with two parcels, parcel 2 occupies the NE side and the buildings sat inside its canopy. Separately, the first render drew nothing at all: the world wrapper is 0px wide and a global `img { max-width: 100% }` collapsed the sprite to 0x0, with no error.
+**Rule:** screenshot a layout feature with the most neighbours the layout allows (4 parcels), not the minimal case. Anything `<img>` in the orchard world needs `maxWidth: 'none'`, and its e2e must assert a non-zero rendered size, not just that the element exists.
 
 ## Sprites and assets
 

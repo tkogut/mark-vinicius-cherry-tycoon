@@ -14,6 +14,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ImperialOrchard } from '../components/farm/ImperialOrchard';
+import { parseBuildingsParam } from '../config/buildingSlots';
 import '../index.css';
 
 const params = new URLSearchParams(window.location.search);
@@ -27,6 +28,10 @@ const gamePhase = params.get('phase') ?? 'Growth';
 // warning be exercised through the radial-menu entry point in a real browser
 // (e.g. /harness.html?organic=true).
 const isOrganic = params.get('organic') === 'true';
+// UX-14: ?buildings=warehouse:2,coldStorage:1,processingPlant:1,socialFacilities:1 — type:level pairs.
+// Default none, so every older spec keeps the geometry it has today.
+const buildingsParam = params.get('buildings') ?? '';
+const buildingsConfig = parseBuildingsParam(buildingsParam);
 // Plan 004 PR2: ?young=N makes N of each parcel's trees a cohort planted this year (not bearing yet).
 const youngTrees = Math.min(plantedTrees, Number(params.get('young') ?? 0));
 
@@ -55,7 +60,7 @@ const cohortsById = youngTrees > 0
 const App = () => (
     <div style={{ width: '100vw', height: '100vh', background: '#140e0c' }}>
         <div style={{ position: 'fixed', top: 8, left: 8, zIndex: 9999, font: '12px monospace', color: '#C9A84C' }}>
-            harness — sectors: {sectors} · season: {seasonName} · trees/parcel: {plantedTrees} · organic: {String(isOrganic)} · phase: {gamePhase}
+            harness — sectors: {sectors} · season: {seasonName} · trees/parcel: {plantedTrees} · organic: {String(isOrganic)} · phase: {gamePhase} · buildings: {buildingsParam || 'none'}
         </div>
         <ImperialOrchard
             parcels={parcels}
@@ -63,6 +68,7 @@ const App = () => (
             hiredLabor={[{ id: 'harness-helper', role: 'picker' }]}
             county="Opolski"
             onAction={(action, parcelId) => console.log('[harness] action', action, parcelId)}
+            buildingsConfig={buildingsConfig}
             automationConfig={{ hasHarvesters: true, hasTractor: true, hasSprayer: true, hasPruner: true }}
             totalCherries={2400}
             maxCapacity={10000}

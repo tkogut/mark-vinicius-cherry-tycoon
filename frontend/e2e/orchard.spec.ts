@@ -406,3 +406,111 @@ test.describe('orchard info box: supplies and width', () => {
         expect(box!.width).toBeLessThanOrEqual(251);
     });
 });
+
+// UX-14 (plan 09-09): owned buildings on the orchard's north-west border.
+// Buildings are raster <img> elements, NOT canvases, so the canvas-dimension selector convention
+// used everywhere above does not apply here: they are selected by their data-building attribute.
+// The harness `buildings` parameter defaults to none, so none of the specs above see them.
+test.describe('owned buildings (UX-14)', () => {
+    const ALL = 'warehouse:1,coldStorage:1,processingPlant:1,socialFacilities:1';
+    const ORDER = ['warehouse', 'coldStorage', 'processingPlant', 'socialFacilities'];
+    const buildings = (page: Page) => page.locator('img[data-building]');
+    const open = async (page: Page, params: Record<string, string | number> = {}) => {
+        await openOrchard(page, { sectors: 1, trees: 60, ...params });
+        await expect(page.getByText(/buildings: /)).toBeVisible();
+    };
+
+    test('owning nothing draws no building and no placeholder', async ({ page }) => {
+        await open(page);
+        await expect(buildings(page)).toHaveCount(0);
+    });
+
+    test('one owned building draws exactly one, of that type', async ({ page }) => {
+        await open(page, { buildings: 'socialFacilities:1' });
+        await expect(buildings(page)).toHaveCount(1);
+        await expect(buildings(page).first()).toHaveAttribute('data-building', 'socialFacilities');
+    });
+
+    test('all four draw, actually rendered (non-zero size) and loaded', async ({ page }) => {
+        await open(page, { buildings: ALL });
+        await expect(buildings(page)).toHaveCount(4);
+        await expect.poll(() => buildings(page).evaluateAll((els) => els.every((e) => (e as HTMLImageElement).complete))).toBe(true);
+        const sizes = await buildings(page).evaluateAll((els) =>
+            els.map((e) => {
+                const i = e as HTMLImageElement;
+                const r = i.getBoundingClientRect();
+                return { w: r.width, h: r.height, loaded: i.naturalWidth > 0 };
+            })
+        );
+        for (const s of sizes) {
+            expect(s.w).toBeGreaterThan(40);
+            expect(s.h).toBeGreaterThan(40);
+            expect(s.loaded).toBe(true);
+        }
+    });
+
+    test('fixed slot order, independent of the order they are listed in', async ({ page }) => {
+        const positions = async () => {
+            const rows = await buildings(page).evaluateAll((els) =>
+                els.map((e) => ({ t: (e as HTMLElement).dataset.building!, y: e.getBoundingClientRect().bottom }))
+            );
+            return rows.sort((a, b) => a.y - b.y).map((r) => r.t);
+        };
+        await open(page, { buildings: ALL });
+        expect(await positions()).toEqual(ORDER);
+        await open(page, { buildings: 'socialFacilities:1,processingPlant:1,coldStorage:1,warehouse:1' });
+        expect(await positions()).toEqual(ORDER);
+    });
+
+    test('the art swaps with the season and nothing moves', async ({ page }) => {
+        const srcs = new Set<string>();
+        let layout: string | null = null;
+        for (const season of ['Winter', 'Spring', 'Summer', 'Autumn']) {
+            await open(page, { buildings: ALL, season });
+            const snap = await buildings(page).evaluateAll((els) =>
+                els.map((e) => {
+                    const h = e as HTMLElement;
+                    return `${h.dataset.building}@${h.style.left},${h.style.top},${h.style.zIndex}`;
+                })
+            );
+            const here = JSON.stringify(snap);
+            if (layout === null) layout = here;
+            expect(here).toBe(layout);
+            srcs.add((await buildings(page).first().getAttribute('src'))!);
+        }
+        expect(srcs.size).toBe(4);
+    });
+
+    test('depth uses the shared key at the building offset (+1, below trees at +2)', async ({ page }) => {
+        await open(page, { buildings: ALL });
+        const rows = await buildings(page).evaluateAll((els) =>
+            els.map((e) => {
+                const h = e as HTMLElement;
+                return { top: parseFloat(h.style.top), z: Number(h.style.zIndex) };
+            })
+        );
+        expect(rows).toHaveLength(4);
+        // BUILDING_Y_OFFSET is 0, so `top` is the projected y. Literal +1 on purpose: this is the
+        // guard, and it must not import the constant it guards.
+        for (const r of rows) expect(r.z).toBe(Math.round(r.top * 10) + 1);
+    });
+
+    test('raising the level swaps the art in place and never adds a second element', async ({ page }) => {
+        await open(page, { buildings: 'warehouse:1' });
+        const before = await buildings(page).first().getAttribute('src');
+        await open(page, { buildings: 'warehouse:2' });
+        await expect(buildings(page)).toHaveCount(1);
+        expect(await buildings(page).first().getAttribute('src')).not.toBe(before);
+    });
+
+    test('buildings are drawn once for the farm, not once per parcel', async ({ page }) => {
+        await open(page, { sectors: 4, buildings: ALL });
+        await expect(buildings(page)).toHaveCount(4);
+    });
+
+    test('a building never intercepts clicks meant for the orchard', async ({ page }) => {
+        await open(page, { buildings: ALL });
+        const pe = await buildings(page).evaluateAll((els) => els.map((e) => getComputedStyle(e).pointerEvents));
+        expect(pe).toEqual(['none', 'none', 'none', 'none']);
+    });
+});

@@ -308,7 +308,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 09-09-PLAN.md (wave 4) — UX-06/UX-09: building sprites in fixed N/NE-border slots, seasonal, correctly depth-ordered
+- [x] 09-09-PLAN.md (wave 4) — UX-06/UX-09/UX-14: building sprites in fixed type-keyed slots, seasonal, correctly depth-ordered. Built 2026-11-29 (PR open, user merges); slots moved from the N/NE edge to the free NW edge, see 09-09-SUMMARY.md
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
