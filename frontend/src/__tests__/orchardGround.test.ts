@@ -107,7 +107,7 @@ describe('apron geometry (UX-16)', () => {
         }
         // slot positions are the UX-14 ones
         expect(BUILDING_SLOT_TILES.warehouse).toEqual({ row: 0.5, col: -1.5 });
-        expect(BUILDING_SLOT_TILES.processingPlant).toEqual({ row: 8, col: 0.5 });
+        expect(BUILDING_SLOT_TILES.processingPlant).toEqual({ row: 7, col: 0.5 });
     });
 
     it('the road never runs under a building slot', () => {
@@ -117,7 +117,7 @@ describe('apron geometry (UX-16)', () => {
 
     it('slots only deepen the lawn of the sector that draws the buildings', () => {
         const g = ground(4);
-        expect(g[0].aprons.find((a) => a.edge === 'SW')!.depth).toBe(4);
+        expect(g[0].aprons.find((a) => a.edge === 'SW')!.depth).toBe(3);
         expect(g[2].aprons.find((a) => a.edge === 'SW')!.depth).toBe(LAWN_DEPTH);
         expect(requiredDepth('NE', slots)).toBe(LAWN_DEPTH);
     });
@@ -268,9 +268,9 @@ describe('road network (UX-16)', () => {
         }
     });
 
-    it('the south-west buildings sit one tile along the south-east axis (+col) from where they were, on the lawn, clear of the road', () => {
-        expect(BUILDING_SLOT_TILES.processingPlant).toEqual({ row: 8, col: 0.5 });
-        expect(BUILDING_SLOT_TILES.socialFacilities).toEqual({ row: 8, col: 4 });
+    it('the south-west buildings sit one tile toward the north-east (-row) from where they were, on the lawn, clear of the road', () => {
+        expect(BUILDING_SLOT_TILES.processingPlant).toEqual({ row: 7, col: 0.5 });
+        expect(BUILDING_SLOT_TILES.socialFacilities).toEqual({ row: 7, col: 4 });
         const sw = ground(1)[0].aprons.find((a) => a.edge === 'SW')!;
         for (const t of [BUILDING_SLOT_TILES.processingPlant, BUILDING_SLOT_TILES.socialFacilities]) {
             expect(inRect(sw.lawn, t)).toBe(true);
