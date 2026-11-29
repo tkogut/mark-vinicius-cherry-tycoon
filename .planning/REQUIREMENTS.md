@@ -72,11 +72,11 @@ Requirements for reaching V1-parity playability. Each maps to a roadmap phase.
 - [ ] **GEO-01 (rescoped)**: Populate `Region` with real variety across parcels (not every parcel hardcoded to Opolskie/Mixed/0.8/1.0) — variety tied to `CommuneType`: Rural communes get a larger buildable parcel grid, Urban/Mixed get a smaller grid but higher `marketSize` (decision locked 2026-07-30) — and consolidate the two redundant county mechanisms (the enum-based `Region.county` vs. `game_logic.mo`'s direct string switch) into one canonical source
 - [ ] **GEO-02**: New parcels get real, varied soil type/pH/fertility instead of the current constant-optimal stub (`getRandomSoilType()`/`getRandomPH()`/`getRandomFertility()`, `main.mo:2345-2357`)
 - [ ] **GEO-03**: The existing regional county-bonus system (`game_logic.mo:124-130`) is actually reachable (currently unreachable — `county` is hardcoded `"TBD"` on the standard purchase path, `main.mo:2388`)
-- [ ] **GEO-05**: Wire `CherryParcel.plantedTrees` into the yield formula via a density ceiling (`effectiveTrees = min(plantedTrees, maxDensityPerHa * size)`, blended into the existing multiplicative formula) — confirmed disconnected today (`calculateYieldPotential`, `game_logic.mo:100-134`, uses `parcel.size` only; tree count is cost/cosmetic-only). Decision locked 2026-07-30: yes, wire it in. **Planned 2026-11-29** in `.planning/spikes/004-orchard-maturation-plan.md`: mature-equivalent trees per hectare with a density factor (reference 100/ha, 1/6 per extra tree, cap 1.5 at 400/ha), starter unchanged at 9,450 kg potential.
+- [x] **GEO-05**: Wire `CherryParcel.plantedTrees` into the yield formula via a density ceiling (`effectiveTrees = min(plantedTrees, maxDensityPerHa * size)`, blended into the existing multiplicative formula) — confirmed disconnected today (`calculateYieldPotential`, `game_logic.mo:100-134`, uses `parcel.size` only; tree count is cost/cosmetic-only). Decision locked 2026-07-30: yes, wire it in. **Planned 2026-11-29** in `.planning/spikes/004-orchard-maturation-plan.md`: mature-equivalent trees per hectare with a density factor (reference 100/ha, 1/6 per extra tree, cap 1.5 at 400/ha), starter unchanged at 9,450 kg potential.
 - [ ] **GEO-06 (new)**: Revert base yield from the `25 tons/ha` testing placeholder (`game_logic.mo:104`, commented "Boosted for testing") to `Mark_Vinicius_V1.md` §1's stated `8-12 tons/ha` range. Decision locked 2026-07-30 — this was an untracked placeholder, not an intentional balance choice. **Deferred and rewritten 2026-11-29 (consilium, plan 004):** not done together with GEO-05. ECON-21 ties prices to harvest kg, so changing the absolute yield is a price recalibration; 10 t/ha at 100 trees/ha would give the starter about 2.6 t realised, below K's 5,000 kg floor. Re-base after the economy is re-measured.
-- [ ] **GEO-07 (new, 2026-11-29; found by the owner; Ask First, decided by the consilium on the owner's delegation; plan 004)**: newly planted trees do not mature. `treeAge` is a parcel field, so infill trees inherit the parcel's age (full yield at once, or no yield difference at all because the tree count is not in the yield formula, GEO-05). Fix: a side-table of cohorts `stableParcelCohorts` (parcel id -> year planted, count), cohort age from the season number, legacy trees at `parcel.treeAge`, death over 40; planting costs 150 PLN per tree (was 50); a harvest with no bearing trees is rejected so it cannot reset K. **Backend and TS mirror done 2026-11-29 (plan 004 PR1)**, replica-verified; **orchard info box, planting-modal preview and guest mode done in PR2.**
-- [ ] **GEO-08 (new, 2026-11-29; found by the owner's question; plan 004)**: an empty parcel ages every year, so buy-wait-plant gives full yield at the first harvest. Fix: `treeAge` ages only when the parcel has legacy trees; new trees are always cohorts. **Done 2026-11-29 (plan 004 PR1)**: an empty parcel left for two years and then planted gave a rejected harvest, and breaking the fix gave 15,598 kg at once.
-- [ ] **GEO-09 (new, 2026-11-29; plan 004)**: `ParcelCard.tsx:69` shows "ready to harvest" only when `treeAge > 4`, while the backend yields from age 1 (33%). Fix: ready when the parcel has mature-equivalent trees. **Done 2026-11-29 (plan 004 PR2)** in `ParcelCard`; note that `ParcelCard`, `ParcelDetailsPanel` and `FarmGrid` are not mounted anywhere in the app (dead code), so the player-facing change is the orchard info box and the planting modal.
+- [x] **GEO-07 (new, 2026-11-29; found by the owner; Ask First, decided by the consilium on the owner's delegation; plan 004)**: newly planted trees do not mature. `treeAge` is a parcel field, so infill trees inherit the parcel's age (full yield at once, or no yield difference at all because the tree count is not in the yield formula, GEO-05). Fix: a side-table of cohorts `stableParcelCohorts` (parcel id -> year planted, count), cohort age from the season number, legacy trees at `parcel.treeAge`, death over 40; planting costs 150 PLN per tree (was 50); a harvest with no bearing trees is rejected so it cannot reset K. **Backend and TS mirror done 2026-11-29 (plan 004 PR1)**, replica-verified; **orchard info box, planting-modal preview and guest mode done in PR2.**
+- [x] **GEO-08 (new, 2026-11-29; found by the owner's question; plan 004)**: an empty parcel ages every year, so buy-wait-plant gives full yield at the first harvest. Fix: `treeAge` ages only when the parcel has legacy trees; new trees are always cohorts. **Done 2026-11-29 (plan 004 PR1)**: an empty parcel left for two years and then planted gave a rejected harvest, and breaking the fix gave 15,598 kg at once.
+- [x] **GEO-09 (new, 2026-11-29; plan 004)**: `ParcelCard.tsx:69` shows "ready to harvest" only when `treeAge > 4`, while the backend yields from age 1 (33%). Fix: ready when the parcel has mature-equivalent trees. **Done 2026-11-29 (plan 004 PR2)** in `ParcelCard`; note that `ParcelCard`, `ParcelDetailsPanel` and `FarmGrid` are not mounted anywhere in the app (dead code), so the player-facing change is the orchard info box and the planting modal.
 
 **GEO-04 moved out of this phase** — see Phase 5.1 below (the map-zoom UI was decided 2026-07-30 to be large/greenfield enough to warrant its own phase rather than bundling with the backend/data fixes above).
 
@@ -156,7 +156,7 @@ Requirements for reaching V1-parity playability. Each maps to a roadmap phase.
   - **Verified on a live replica**: Sprayer bought at spec 240, three season transitions to `Maintenance` → 312; repair charged exactly 36 (= (312-240)/2), cash 33_677 → 33_641, upkeep reset to 240; an immediate second call returned the free no-op and left cash untouched.
   - Track B (`main_mainnet.mo`) deliberately keeps the flat fee, and **not** for the usual "unverifiable file" reason — mirroring would be actively wrong. The new formula prices accumulated wear, which only exists because Track A applies `degradeMaintenance`; Track B has no wear, so every asset always sits at spec and `inspectAndRepair` would become a permanent free no-op. Wear must land there first, as part of EOP-01.
 
-- [ ] **GEO-07**: Two parcel-purchase methods coexist in the Candid interface — `buyParcel(text, nat)` (used by the frontend) and `purchaseParcel(Province, float64)` (never called; the geography-aware signature, and the one `lib/gddTemplate.ts` documents). Decide which is authoritative and retire the other, ideally alongside the Phase 5 geography rebuild.
+- [x] **GEO-07**: Two parcel-purchase methods coexist in the Candid interface — `buyParcel(text, nat)` (used by the frontend) and `purchaseParcel(Province, float64)` (never called; the geography-aware signature, and the one `lib/gddTemplate.ts` documents). Decide which is authoritative and retire the other, ideally alongside the Phase 5 geography rebuild.
 
 ### UX/UI Deep Overhaul (UX) — scoped 2026-07-29 via live Playground screenshot audit, see `docs/game-design/UX-AUDIT-2026-07-29.md`
 
@@ -252,11 +252,11 @@ Deferred to future release per GDD v3's "Future / Not Now" section. Tracked but 
 | GEO-01 | Phase 5 | Pending |
 | GEO-02 | Phase 5 | Pending |
 | GEO-03 | Phase 5 | Pending |
-| GEO-05 | Phase 5 | Pending |
+| GEO-05 | Phase 5 | Complete |
 | GEO-06 | Phase 5 | Pending |
-| GEO-07 | Backlog (owner, plan 004) | Pending |
-| GEO-08 | Backlog (owner, plan 004) | Pending |
-| GEO-09 | Backlog (owner, plan 004) | Pending |
+| GEO-07 | Backlog (owner, plan 004) | Complete |
+| GEO-08 | Backlog (owner, plan 004) | Complete |
+| GEO-09 | Backlog (owner, plan 004) | Complete |
 | GEO-04 | Phase 5.1 | Pending |
 | GEO-MAP-01 | Phase 5.1 | Pending |
 | GEO-MAP-02 | Phase 5.1 | Pending |
@@ -301,7 +301,7 @@ Deferred to future release per GDD v3's "Future / Not Now" section. Tracked but 
 | AUTH-02 | Phase 10 | Complete |
 | MAINT-01 | Phase 10 | Complete |
 | MAINT-02 | Phase 10 | Complete |
-| GEO-07 | Phase 5 | Pending |
+| GEO-07 | Phase 5 | Complete |
 | ECON-PARITY-01 | Phase 3 follow-up | Complete |
 
 **Coverage:**
