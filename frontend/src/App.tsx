@@ -14,6 +14,7 @@ import { SkipHarvestDialog } from "@/components/farm/modals/SkipHarvestDialog";
 import { OrganicApplicationDialog } from "@/components/farm/modals/OrganicApplicationDialog";
 import { OrganicCertificateDialog } from "@/components/farm/modals/OrganicCertificateDialog";
 import { useMarketScale } from "@/hooks/useMarketScale";
+import { useParcelCohortsMap } from "@/hooks/useParcelCohorts";
 import { RankingsPanel } from "@/components/social/RankingsPanel";
 import { SportsCenter } from "@/components/sports/SportsCenter";
 import { ActionDock } from "@/components/farm/ActionDock";
@@ -117,6 +118,9 @@ function AppContent() {
         hireLabor
     } = useGuestFarm();
 
+    // Plan 004 PR2: each parcel's tree cohorts (canister for a signed-in player, session store for a guest)
+    const cohortsById = useParcelCohortsMap(farm?.parcels ?? []);
+
     // Only show onboarding if we specifically failed with "Not Found" OR if we are authenticated but have no data
     const isNotFound = farmError?.message?.includes('Not Found') || (!farm && !isLoading && isAuthenticated && !isError);
     const showOnboarding = isAuthenticated && !!identity && isNotFound;
@@ -147,7 +151,7 @@ function AppContent() {
         regularCherries: farm ? Number(farm.inventory.cherries) : 0,
         activeParcels: farm ? farm.parcels.length : 0,
         productionRate: farm ? farm.parcels.reduce((acc, parcel) => {
-            const breakdown = calculateYieldBreakdown(parcel, farm.infrastructure);
+            const breakdown = calculateYieldBreakdown(parcel, farm.infrastructure, null, null, 1.0, cohortsById[parcel.id] ?? [], Number(farm.seasonNumber));
             return acc + breakdown.parcelYield;
         }, 0) : 0,
         level: farm ? Number(farm.level) : 1,
@@ -193,7 +197,7 @@ function AppContent() {
     // (it can only be collected in this phase), so Next Phase asks first.
     const [skipHarvestOpen, setSkipHarvestOpen] = useState(false);
     const unharvestedParcelCount = farm && currentPhase === 'Harvest'
-        ? countUnharvestedParcels(farm.parcels, farm.infrastructure, farm.seasonNumber)
+        ? countUnharvestedParcels(farm.parcels, farm.infrastructure, farm.seasonNumber, cohortsById)
         : 0;
     const handleNextPhase = () => {
         if (unharvestedParcelCount > 0) setSkipHarvestOpen(true);
@@ -499,6 +503,10 @@ function AppContent() {
                 onConfirm={handlePlantConfirm}
                 maxTrees={maxPlantable}
                 userCash={stats.cash}
+                parcel={farm?.parcels.find(p => p.id === selectedParcelId)}
+                cohorts={selectedParcelId ? cohortsById[selectedParcelId] : undefined}
+                seasonNumber={farm ? Number(farm.seasonNumber) : undefined}
+                infrastructure={farm?.infrastructure}
             />
             {organicApplicationParcelId && farm && (() => {
                 const parcel = farm.parcels.find(p => p.id === organicApplicationParcelId);
@@ -860,6 +868,7 @@ function AppContent() {
                                             maxCapacity={maxCapacity}
                                             seasonNumber={stats.seasonNumber}
                                             currentPhase={currentPhase}
+                                            cohortsById={cohortsById}
                                         />
                                     </div>
 

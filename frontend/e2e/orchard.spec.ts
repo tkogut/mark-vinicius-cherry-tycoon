@@ -365,3 +365,18 @@ test.describe('radial menu gates on the game phase (UX-12)', () => {
         await expect(page.getByRole('button', { name: 'Fertilize', exact: true })).toBeDisabled();
     });
 });
+
+// Plan 004 PR2: the orchard info box tells bearing trees from young ones.
+test.describe('orchard info: bearing and young trees (plan 004)', () => {
+    test('says how many trees bear fruit now and how many are young, with the years to a full crop', async ({ page }) => {
+        await openOrchard(page, { sectors: 2, trees: 200, young: 150 });
+        // two parcels of 200 trees, 150 planted this year each: 100 bearing, 300 young, a full crop in 3 years
+        await expect(page.locator('[data-orchard-trees]')).toHaveText('100 bearing · 300 young (full crop in 3 yrs)');
+    });
+
+    test('shows no young-tree line when every tree is mature', async ({ page }) => {
+        await openOrchard(page, { sectors: 2, trees: 200 });
+        await expect(page.locator('[data-orchard-trees]')).toHaveCount(0);
+        await expect(page.getByText('400 trees')).toBeVisible();
+    });
+});

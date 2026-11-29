@@ -689,11 +689,12 @@ export const countUnharvestedParcels = (
     parcels: CherryParcel[],
     infrastructure: Infrastructure[],
     seasonNumber: bigint,
+    cohortsById: Record<string, ReadonlyArray<readonly [number, number]>> = {},
 ): number =>
     parcels.filter(p =>
         Number(p.plantedTrees) > 0 &&
         p.lastHarvest !== seasonNumber &&
-        calculateYieldBreakdown(p, infrastructure).parcelYield > 0,
+        calculateYieldBreakdown(p, infrastructure, null, null, 1.0, cohortsById[p.id] ?? [], Number(seasonNumber)).parcelYield > 0,
     ).length;
 
 // The organic application (ECON-22 follow-up): what the player agrees to when pressing Organic.
@@ -709,3 +710,69 @@ export const organicCertificationOverhead = (totalAreaHa: number): number =>
 export const organicExtraAnnualCost = (parcelSizeHa: number, totalAreaHa: number, farmAlreadyOrganic: boolean): number =>
     Math.trunc(parcelSizeHa * (3_000 - 1_500)) + Math.trunc(parcelSizeHa * (2_000 - 1_000)) +
     (farmAlreadyOrganic ? 0 : organicCertificationOverhead(totalAreaHa));
+
+// ---------------------------------------------------------------------------
+// What the orchard UI says about a parcel's trees (plan 004 PR2).
+// ---------------------------------------------------------------------------
+export interface ParcelTreeSummary {
+    total: number;
+    /** Trees that bear fruit now (age 1 to 40, any share of a full crop). */
+    bearing: number;
+    /** Trees younger than 3 years: bearing less than a full crop, or not yet. */
+    young: number;
+    /** Years until the youngest tree reaches a full crop (0 when none is young). */
+    yearsToFull: number;
+    /** Mature-equivalent trees (what the yield formula uses). */
+    meq: number;
+}
+
+/** Legacy trees (planted but in no cohort) are aged by `parcel.treeAge`, each cohort by its year planted. */
+export const parcelTreeSummary = (
+    parcel: CherryParcel,
+    cohorts: ReadonlyArray<readonly [number, number]>,
+    seasonNumber: number,
+): ParcelTreeSummary => {
+    const total = Number(parcel.plantedTrees);
+    const cohortTrees = cohorts.reduce((sum, [, count]) => sum + count, 0);
+    const legacy = Math.max(0, total - cohortTrees);
+    const groups: Array<{ count: number; age: number }> = [
+        { count: legacy, age: Number(parcel.treeAge) },
+        ...cohorts.map(([year, count]) => ({ count, age: treeCohortAge(seasonNumber, year) })),
+    ].filter((g) => g.count > 0);
+    let bearing = 0;
+    let young = 0;
+    let yearsToFull = 0;
+    for (const g of groups) {
+        if (g.age >= 1 && g.age <= 40) bearing += g.count;
+        if (g.age < 3) {
+            young += g.count;
+            yearsToFull = Math.max(yearsToFull, 3 - g.age);
+        }
+    }
+    return { total, bearing, young, yearsToFull, meq: matureEquivalentTrees(legacy, Number(parcel.treeAge), cohorts, seasonNumber) };
+};
+
+/**
+ * Potential kg (before weather and labour) of this parcel's harvest in each of the next four years,
+ * if `extraTrees` more are planted now. Year 0 is this year's Summer harvest. The legacy trees age
+ * a year per row, the cohorts by their year planted.
+ */
+export const plantingPreview = (
+    parcel: CherryParcel,
+    cohorts: ReadonlyArray<readonly [number, number]>,
+    seasonNumber: number,
+    extraTrees: number,
+    infrastructure: Infrastructure[] = [],
+): Array<{ yearsAhead: number; kg: number }> => {
+    const yearNow = Math.floor(seasonNumber / 4);
+    const withNew: ReadonlyArray<readonly [number, number]> = extraTrees > 0
+        ? cohorts.some(([y]) => y === yearNow)
+            ? cohorts.map(([y, c]): readonly [number, number] => (y === yearNow ? [y, c + extraTrees] : [y, c]))
+            : [...cohorts, [yearNow, extraTrees] as const]
+        : cohorts;
+    return [0, 1, 2, 3].map((yearsAhead) => {
+        const aged = { ...parcel, plantedTrees: parcel.plantedTrees + BigInt(extraTrees), treeAge: parcel.treeAge + BigInt(yearsAhead) } as CherryParcel;
+        const kg = calculateYieldBreakdown(aged, infrastructure, null, null, 1.0, withNew, seasonNumber + 4 * yearsAhead).parcelYield;
+        return { yearsAhead, kg: Math.trunc(kg) };
+    });
+};

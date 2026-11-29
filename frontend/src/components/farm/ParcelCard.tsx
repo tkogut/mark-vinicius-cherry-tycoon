@@ -65,10 +65,9 @@ export const ParcelCard: React.FC<ParcelCardProps> = ({ parcel, onAction, curren
         : (currentPhase ? Object.keys(currentPhase)[0] : 'Planning')) as SeasonPhase;
 
     const isPlanted = Number(parcel.plantedTrees) > 0;
-    // Harvest allowed from year 5 onwards (> 4 seasons)
-    const isReadyToHarvest = isPlanted && Number(parcel.treeAge) > 4;
-
     const yieldBreakdown = calculateYieldBreakdown(parcel, infrastructure, weather, labor);
+    // GEO-09: ready when a tree bears (the old `treeAge > 4` test disagreed with the canister, which yields from age 1)
+    const isReadyToHarvest = isPlanted && yieldBreakdown.parcelYield > 0;
 
     // Determine specific season
     const isSummer = currentSeason && 'Summer' in currentSeason;
@@ -290,7 +289,7 @@ export const ParcelCard: React.FC<ParcelCardProps> = ({ parcel, onAction, curren
                             </TooltipTrigger>
                             <TooltipContent>
                                 {!isPlanted ? "Plant trees first" :
-                                    !isReadyToHarvest ? "Trees too young to harvest (need age 5+)" :
+                                    !isReadyToHarvest ? "No tree bears yet (young trees bear from next season)" :
                                         canHarvest ? "Harvest Cherries" :
                                             `Requires ${PHASE_LABELS['Harvest']} phase (Summer)`}
                             </TooltipContent>
