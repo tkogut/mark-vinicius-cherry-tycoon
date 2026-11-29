@@ -392,6 +392,21 @@ test.describe('orchard info: bearing and young trees (plan 004)', () => {
     });
 });
 
+// The info box shows what is in stock and stays narrow enough not to cover the orchard.
+test.describe('orchard info box: supplies and width', () => {
+    test('lists fertilizer, organic treatment and pesticide in stock', async ({ page }) => {
+        await openOrchard(page, { sectors: 2, trees: 100 });
+        await expect(page.locator('[data-orchard-supplies]')).toHaveText('Fertilizer 10 · Organic treatment 8 · Pesticide 5');
+    });
+
+    test('is at most 250 px wide even with the organic and young-tree lines', async ({ page }) => {
+        await openOrchard(page, { sectors: 2, trees: 200, young: 150, organic: 'true' });
+        const box = await page.locator('[data-orchard-info]').boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.width).toBeLessThanOrEqual(251);
+    });
+});
+
 // UX-14 (plan 09-09): owned buildings on the orchard's north-west border.
 // Buildings are raster <img> elements, NOT canvases, so the canvas-dimension selector convention
 // used everywhere above does not apply here: they are selected by their data-building attribute.

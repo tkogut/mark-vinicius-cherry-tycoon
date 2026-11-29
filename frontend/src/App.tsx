@@ -920,6 +920,7 @@ function AppContent() {
                                             seasonNumber={stats.seasonNumber}
                                             currentPhase={currentPhase}
                                             cohortsById={cohortsById}
+                                            supplies={farm ? { fertilizers: Number(farm.inventory.fertilizers), pesticides: Number(farm.inventory.pesticides), organicTreatments: Number(farm.inventory.organicTreatments) } : undefined}
                                         />
                                     </div>
 

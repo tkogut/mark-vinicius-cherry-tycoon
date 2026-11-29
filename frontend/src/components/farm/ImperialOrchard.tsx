@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 // any client without an emoji font — confirmed on the 2026-08-07 Playground
 // deploy, where the orchard info box read "▯ 50 trees".
 import {
-    Trees, MapPin, Sprout, Droplets, Scissors, Leaf, Cherry, ScrollText,
+    Trees, MapPin, Sprout, Droplets, Scissors, Leaf, Cherry, ScrollText, FlaskConical,
     Plus, Minus, X,
 } from 'lucide-react';
 import { drawGeometricBrassTree, drawGroundDecor, drawPathTile } from './geometricBrassTree';
@@ -40,6 +40,8 @@ interface ImperialOrchardProps {
     totalCherries?: number;
     maxCapacity?: number;
     seasonNumber?: number;
+    /** What the player has in stock: fertilizer, pesticide and organic treatment units (shown in the info box). */
+    supplies?: { fertilizers: number; pesticides: number; organicTreatments: number };
     /** Plan 004 PR2: each parcel's tree cohorts (year planted, count), to tell bearing from young trees. */
     cohortsById?: Record<string, ReadonlyArray<readonly [number, number]>>;
     /**
@@ -1033,7 +1035,7 @@ const advanceNpc = (prev: NpcState, cfg: NpcConfig): NpcState => {
             const snapped = { ...prev, r: wp.r, c: wp.c, route: rest };
             return rest.length === 0 ? arrive(snapped) : snapped;};
 
-export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, season, hiredLabor, county = 'Opolski', onAction, automationConfig, buildingsConfig, totalCherries = 0, maxCapacity = 10000, seasonNumber = 1, currentPhase, cohortsById, showAprons = true }) => {
+export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, season, hiredLabor, county = 'Opolski', onAction, automationConfig, buildingsConfig, totalCherries = 0, maxCapacity = 10000, seasonNumber = 1, currentPhase, cohortsById, supplies, showAprons = true }) => {
 
     // Safety fallback for empty parcels during initialization
     const displayParcels = parcels && parcels.length > 0 ? parcels : [{ id: 'empty-1', plantedTrees: 0, quality: 0 }];
@@ -1729,13 +1731,13 @@ export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, seaso
                     </div>
 
                     {/* Orchard Info (total trees / location / soil) — previously nowhere in the UI */}
-                    <div className="flex flex-col gap-1 bg-black/50 border border-[var(--brass-primary)]/40 rounded-lg px-3 py-2 backdrop-blur-sm">
+                    <div className="flex flex-col gap-1 max-w-[250px] bg-black/50 border border-[var(--brass-primary)]/40 rounded-lg px-3 py-2 backdrop-blur-sm" data-orchard-info>
                         <div className="flex items-center gap-2 text-[10px] font-mono">
                             <Trees className="h-3 w-3 text-[var(--brass-primary)] flex-shrink-0" />
                             <span className="text-slate-300">{orchardSummary.totalTrees.toLocaleString()} trees</span>
                         </div>
                         {orchardSummary.totalTrees > 0 && orchardSummary.youngTrees > 0 && (
-                            <div className="flex items-center gap-2 text-[10px] font-mono" data-orchard-trees>
+                            <div className="flex items-start gap-2 text-[10px] font-mono" data-orchard-trees>
                                 <Sprout className="h-3 w-3 text-[var(--emerald-glow)] flex-shrink-0" />
                                 <span className="text-slate-300">
                                     {orchardSummary.matureTrees.toLocaleString()} mature · {orchardSummary.youngTrees.toLocaleString()} young (full crop in {orchardSummary.yearsToFull} {orchardSummary.yearsToFull === 1 ? 'yr' : 'yrs'})
@@ -1743,7 +1745,7 @@ export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, seaso
                             </div>
                         )}
                         {orchardSummary.organicStatus && (
-                            <div className="flex items-center gap-2 text-[10px] font-mono" data-orchard-organic>
+                            <div className="flex items-start gap-2 text-[10px] font-mono" data-orchard-organic>
                                 <Leaf className="h-3 w-3 text-[var(--emerald-glow)] flex-shrink-0" />
                                 <span className="text-slate-300">
                                     Organic: conversion season {orchardSummary.organicStatus.seasonOfEight} of 8, certified in {orchardSummary.organicStatus.seasonsLeft} {orchardSummary.organicStatus.seasonsLeft === 1 ? 'season' : 'seasons'} · first organic harvest: Summer, year {orchardSummary.organicStatus.firstOrganicHarvestYear}
@@ -1751,9 +1753,17 @@ export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, seaso
                             </div>
                         )}
                         {!orchardSummary.organicStatus && orchardSummary.certifiedParcels > 0 && (
-                            <div className="flex items-center gap-2 text-[10px] font-mono" data-orchard-organic>
+                            <div className="flex items-start gap-2 text-[10px] font-mono" data-orchard-organic>
                                 <Leaf className="h-3 w-3 text-[var(--emerald-glow)] flex-shrink-0" />
                                 <span className="text-slate-300">Organic: certified</span>
+                            </div>
+                        )}
+                        {supplies && (
+                            <div className="flex items-start gap-2 text-[10px] font-mono" data-orchard-supplies>
+                                <FlaskConical className="h-3 w-3 mt-px text-[var(--brass-primary)] flex-shrink-0" />
+                                <span className="text-slate-300">
+                                    Fertilizer {supplies.fertilizers.toLocaleString('en-US')} · Organic treatment {supplies.organicTreatments.toLocaleString('en-US')} · Pesticide {supplies.pesticides.toLocaleString('en-US')}
+                                </span>
                             </div>
                         )}
                         {orchardSummary.locationLabel && (
