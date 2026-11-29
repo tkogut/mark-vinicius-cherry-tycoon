@@ -168,6 +168,7 @@ describe('Candid contract: surface inventory', () => {
             'getGlobalLeaderboard',
             'getMarketPrices',
             'quoteSale',
+            'getParcelCohorts',
             'getPlayerRank',
             'checkStability',
         ]) {

@@ -45,6 +45,12 @@ type UserRole =
    guest;
    user;
  };
+type TreeCohort = 
+ record {
+   age: nat;
+   count: nat;
+   yearPlanted: nat;
+ };
 type Statistics__1 = 
  record {
    averageYieldPerHa: float64;
@@ -219,6 +225,12 @@ type ParcelEconomics =
    revenue: nat;
    yield: nat;
  };
+type ParcelCohorts = 
+ record {
+   cohorts: vec TreeCohort;
+   legacyAge: nat;
+   legacyTrees: nat;
+ };
 type MarketPrice = 
  record {
    demandMultiplier: float64;
@@ -310,10 +322,7 @@ type Infrastructure =
 type GameResult_9 = 
  variant {
    Err: GameError;
-   Ok: record {
-         contracts: vec AuctionContract;
-         spotPrice: nat;
-       };
+   Ok: ParcelCohorts;
  };
 type GameResult_8 = 
  variant {
@@ -350,12 +359,12 @@ type GameResult_2 =
    Err: GameError;
    Ok: SaleQuote;
  };
-type GameResult_18 = 
+type GameResult_19 = 
  variant {
    Err: GameError;
    Ok: InsurancePolicy;
  };
-type GameResult_17 = 
+type GameResult_18 = 
  variant {
    Err: GameError;
    Ok: record {
@@ -364,40 +373,48 @@ type GameResult_17 =
          isRisky: bool;
        };
  };
-type GameResult_16 = 
+type GameResult_17 = 
  variant {
    Err: GameError;
    Ok: vec Bid;
  };
-type GameResult_15 = 
+type GameResult_16 = 
  variant {
    Err: GameError;
    Ok: vec AuctionContract;
  };
-type GameResult_14 = 
+type GameResult_15 = 
  variant {
    Err: GameError;
    Ok: vec FootballClub;
  };
-type GameResult_13 = 
+type GameResult_14 = 
  variant {
    Err: GameError;
    Ok: vec AICompetitor;
  };
-type GameResult_12 = 
+type GameResult_13 = 
  variant {
    Err: GameError;
    Ok: FarmOverview;
  };
-type GameResult_11 = 
+type GameResult_12 = 
  variant {
    Err: GameError;
    Ok: Inventory__1;
  };
-type GameResult_10 = 
+type GameResult_11 = 
  variant {
    Err: GameError;
    Ok: MarketPrice;
+ };
+type GameResult_10 = 
+ variant {
+   Err: GameError;
+   Ok: record {
+         contracts: vec AuctionContract;
+         spotPrice: nat;
+       };
  };
 type GameResult_1 = 
  variant {
@@ -621,31 +638,32 @@ service : {
   assignCallerUserRole: (principal, UserRole) -> ();
   assignParcelToPlayer: (text, principal) -> (GameResult);
   buyClubShares: (text, nat) -> (GameResult);
-  buyInsurance: (InsuranceType) -> (GameResult_18);
+  buyInsurance: (InsuranceType) -> (GameResult_19);
   buyParcel: (text, nat) -> (GameResult);
-  checkStability: () -> (GameResult_17) query;
+  checkStability: () -> (GameResult_18) query;
   commitPreSeasonFuture: (text, nat) -> (GameResult);
   cutAndPrune: (text) -> (GameResult);
   debugClearBidsAndContracts: () -> (GameResult);
   debugClearMarket: () -> (GameResult);
-  debugGetBids: () -> (GameResult_16) query;
+  debugGetBids: () -> (GameResult_17) query;
   debugResetPlayer: () -> (GameResult);
   debugSetAIInventory: (text, nat) -> (GameResult);
   debugSetInventory: (nat, nat) -> (GameResult);
   debugSetWeather: (Weather, float64, bool) -> (GameResult);
   fertilizeParcel: (text, text) -> (GameResult);
-  getActiveContracts: () -> (GameResult_15) query;
-  getAvailableFootballClubs: () -> (GameResult_14) query;
+  getActiveContracts: () -> (GameResult_16) query;
+  getAvailableFootballClubs: () -> (GameResult_15) query;
   getCallerUserRole: () -> (UserRole) query;
   getCashBalance: () -> (GameResult_1) query;
   getCompetitorSummaries: () -> (vec AICompetitorSummary) query;
-  getCompetitorsDetail: () -> (GameResult_13) query;
-  getFarmOverview: () -> (GameResult_12) query;
+  getCompetitorsDetail: () -> (GameResult_14) query;
+  getFarmOverview: () -> (GameResult_13) query;
   getGlobalLeaderboard: () -> (vec LeaderboardEntry) query;
   getGlobalSeason: () -> (nat) query;
-  getInventory: () -> (GameResult_11) query;
-  getMarketPrices: () -> (GameResult_10) query;
-  getMarketState: () -> (GameResult_9) query;
+  getInventory: () -> (GameResult_12) query;
+  getMarketPrices: () -> (GameResult_11) query;
+  getMarketState: () -> (GameResult_10) query;
+  getParcelCohorts: (text) -> (GameResult_9) query;
   getParcelDetails: (text) -> (GameResult_8) query;
   getPlayerFarm: () -> (GameResult_7) query;
   getPlayerRank: (principal) -> (opt nat) query;

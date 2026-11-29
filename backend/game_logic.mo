@@ -235,6 +235,46 @@ module {
     ?Int.abs(Float.toInt(yieldPerHa * 1000.0)) // convert tons to kg
   };
 
+  // Plan 004 PR1 (GEO-05, GEO-07): yield from the trees on the parcel. Same chain as
+  // `calculateYieldPotential` with the parcel-level age term replaced, in the same position,
+  // by the density factor of the mature-equivalent trees per hectare. `cohorts` are the
+  // parcel's (year planted, count) entries; legacy trees are plantedTrees minus their sum.
+  // Returns null when no tree bears (all too young, or dead): the caller rejects the harvest.
+  // The old `calculateYieldPotential` stays for Track B (main_mainnet.mo) and the cost estimate.
+  public func calculateYieldFromTrees(
+    parcel: CherryParcel,
+    infrastructure: [Infrastructure],
+    fertilizerTypeMod: Float,
+    cohorts: [(Nat, Nat)],
+    seasonNumber: Nat
+  ) : ?Nat {
+    var cohortTrees : Nat = 0;
+    for ((_, count) in cohorts.vals()) { cohortTrees += count };
+    let legacyTrees : Nat = if (parcel.plantedTrees > cohortTrees) { parcel.plantedTrees - cohortTrees } else { 0 };
+    let meq = matureEquivalentTrees(legacyTrees, parcel.treeAge, cohorts, seasonNumber);
+    if (meq <= 0.0 or parcel.size <= 0.0) { return null };
+    let densityMod = treeDensityFactor(meq / parcel.size);
+
+    let baseYield = 25.0; // t/ha at the reference density (GEO-06: re-basing deferred)
+    let soilMod = getSoilModifier(parcel.soilType);
+    let phMod = getPhModifier(parcel.pH);
+    let fertilityMod = parcel.fertility;
+    let infraMod = getInfrastructureModifier(infrastructure);
+    let waterMod = if (parcel.waterLevel < 0.3) { 0.7 }
+                   else if (parcel.waterLevel > 0.8) { 0.85 }
+                   else { 1.0 };
+    let organicMod = if (parcel.isOrganic) { 0.8 } else { 1.0 };
+    let countyMod = switch (parcel.region.county) {
+      case ("Głubczyce") { 1.10 };
+      case ("Opole") { 1.08 };
+      case ("Namysłów") { 1.05 };
+      case (_) { 1.0 };
+    };
+    let totalYield = baseYield * soilMod * phMod * fertilityMod * infraMod * waterMod * organicMod * densityMod * countyMod * fertilizerTypeMod;
+    let yieldPerHa = totalYield * parcel.size;
+    ?Int.abs(Float.toInt(yieldPerHa * 1000.0))
+  };
+
   // ============================================================================
   // PRICE CALCULATION (GDD Section 1.1)
   // ============================================================================

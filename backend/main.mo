@@ -100,6 +100,12 @@ actor CherryTycoon {
   // `fertilizeParcel` call so a parcel never carries more than one entry.
   stable var stableParcelFertilizerTypes : [(Text, Text)] = [];
 
+  // Plan 004 PR1 (GEO-07): trees by age. Same side-table pattern as the fertilizer types above:
+  // an additive `stable var`, no change to `CherryParcel`, existing canisters upgrade with an
+  // empty list and every existing tree counts as a legacy tree aged by `parcel.treeAge`.
+  // Entry: (parcelId, [(year planted = seasonNumber / 4, count)]); plantings in the same year merge.
+  stable var stableParcelCohorts : [(Text, [(Nat, Nat)])] = [];
+
   // ECON-21 PR1 (additive `stable var`, existing canisters upgrade with an empty
   // array): kg each player has sold in a season, both channels. Entry:
   // (player, (seasonNumber the count belongs to, kg)). A count only applies while
@@ -301,6 +307,7 @@ actor CherryTycoon {
     // };
 
     // Create starter parcel in Opole Province
+    _setParcelCohorts("parcel_starter_" # playerId, []); // starter ids are deterministic: drop cohorts of a reset farm
     let starterParcel : CherryParcel = {
       id = "parcel_starter_" # playerId;
       ownerId = playerId;
@@ -507,6 +514,29 @@ actor CherryTycoon {
     }
   };
 
+  // Plan 004 PR1: a parcel's trees by age (legacy trees plus cohorts), for the parcel card.
+  public shared query({ caller }) func getParcelCohorts(parcelId: Text) : async GameResult<Types.ParcelCohorts, GameError> {
+    switch (playerFarms.get(caller)) {
+      case null { #Err(#NotFound("Player not found")) };
+      case (?farm) {
+        switch (Array.find<CherryParcel>(farm.parcels, func(p) { p.id == parcelId })) {
+          case null { #Err(#NotFound("Parcel not found")) };
+          case (?parcel) {
+            let cohorts = _parcelCohorts(parcelId);
+            let inCohorts = _cohortTrees(cohorts);
+            #Ok({
+              legacyTrees = if (parcel.plantedTrees > inCohorts) { parcel.plantedTrees - inCohorts } else { 0 };
+              legacyAge = parcel.treeAge;
+              cohorts = Array.map<(Nat, Nat), Types.TreeCohort>(cohorts, func((y, c)) {
+                { yearPlanted = y; count = c; age = GameLogic.treeCohortAge(farm.seasonNumber, y) }
+              });
+            })
+          };
+        }
+      };
+    }
+  };
+
   // Get condensed farm overview (for UI sidebar)
   public shared query({ caller }) func getFarmOverview() : async GameResult<Types.FarmOverview, GameError> {
     switch (playerFarms.get(caller)) {
@@ -559,6 +589,10 @@ actor CherryTycoon {
   // DEBUG ONLY: Reset player state (SEC-003: restricted from anonymous)
   public shared({ caller }) func debugResetPlayer() : async GameResult<Text, GameError> {
     if (Principal.isAnonymous(caller)) { return #Err(#Unauthorized("Anonymous callers not allowed")) };
+    switch (playerFarms.get(caller)) {
+      case (?farm) { for (parcel in farm.parcels.vals()) { _setParcelCohorts(parcel.id, []) } };
+      case null {};
+    };
     let _ = playerFarms.remove(caller);
     seasonSales.delete(caller);
     marketScale.delete(caller);
@@ -739,15 +773,19 @@ actor CherryTycoon {
               case (?ft) { GameLogic.getFertilizerTypeModifier(ft) };
             };
 
-            // Calculate yield (returns null if trees are dead)
-            let harvestedAmountOpt = GameLogic.calculateYieldPotential(
+            // Plan 004 PR1: yield from the trees (mature-equivalent trees per hectare). A parcel with
+            // no bearing tree (all too young, or dead) is rejected with no state change, so a 0 kg
+            // harvest can never reach `recordHarvest` and reset the market scale K.
+            let harvestedAmountOpt = GameLogic.calculateYieldFromTrees(
               parcel,
               farm.infrastructure,
-              fertilizerTypeMod
+              fertilizerTypeMod,
+              _parcelCohorts(parcel.id),
+              farm.seasonNumber
             );
 
             let baseHarvestedAmount = switch (harvestedAmountOpt) {
-              case null { return #Err(#InvalidOperation("Trees are too old (>40 years) and have died. Please replant.")) };
+              case null { return #Err(#InvalidOperation("No bearing trees: young trees bear from next season, or the trees have died (over 40 years).")) };
               case (?amount) { amount };
             };
 
@@ -917,6 +955,34 @@ actor CherryTycoon {
         };
       };
     }
+  };
+
+  // Plan 004 PR1: read/upsert helpers for `stableParcelCohorts`.
+  private func _parcelCohorts(parcelId: Text) : [(Nat, Nat)] {
+    switch (Array.find<(Text, [(Nat, Nat)])>(stableParcelCohorts, func((id, _)) { id == parcelId })) {
+      case (?(_, cohorts)) { cohorts };
+      case null { [] };
+    }
+  };
+
+  private func _setParcelCohorts(parcelId: Text, cohorts: [(Nat, Nat)]) {
+    let others = Array.filter<(Text, [(Nat, Nat)])>(stableParcelCohorts, func((id, _)) { id != parcelId });
+    stableParcelCohorts := if (cohorts.size() == 0) { others } else { Array.append<(Text, [(Nat, Nat)])>(others, [(parcelId, cohorts)]) };
+  };
+
+  private func _addCohort(parcelId: Text, yearPlanted: Nat, count: Nat) {
+    let existing = _parcelCohorts(parcelId);
+    let merged = switch (Array.find<(Nat, Nat)>(existing, func((y, _)) { y == yearPlanted })) {
+      case (?_) { Array.map<(Nat, Nat), (Nat, Nat)>(existing, func((y, c)) { if (y == yearPlanted) { (y, c + count) } else { (y, c) } }) };
+      case null { Array.append<(Nat, Nat)>(existing, [(yearPlanted, count)]) };
+    };
+    _setParcelCohorts(parcelId, merged);
+  };
+
+  private func _cohortTrees(cohorts: [(Nat, Nat)]) : Nat {
+    var total : Nat = 0;
+    for ((_, c) in cohorts.vals()) { total += c };
+    total
   };
 
   // ECON-01 (plan 03-06): read/upsert helpers for `stableParcelFertilizerTypes`,
@@ -1326,7 +1392,7 @@ actor CherryTycoon {
           return #Err(#SeasonalRestriction("Planting only allowed in Investment phase. Current: " # debug_show(farm.currentPhase)));
         };
 
-        let costPerTree = 50; // PLN
+        let costPerTree = 150; // PLN (plan 004: was 50, which made a tree practically free)
         let totalCost = quantity * costPerTree;
         
         // Check for bankruptcy risk
@@ -1396,6 +1462,8 @@ actor CherryTycoon {
             };
 
             playerFarms.put(caller, updatedFarm);
+            // GEO-07: the new trees are a cohort of their own and mature on their own clock
+            if (quantity > 0) { _addCohort(parcelId, farm.seasonNumber / 4, quantity) };
             #Ok("Planted " # Nat.toText(quantity) # " trees successfully")
           };
         };
@@ -1686,14 +1754,29 @@ actor CherryTycoon {
 
         if (p.isOrganic or isCertifiedNow) { anyOrganicCount += 1 };
 
-        // Age trees by 1 year every 4 seasons
+        // Age trees by 1 year every 4 seasons (plan 004: only the legacy trees; a cohort ages by its
+        // year planted, and a parcel with no legacy trees no longer ages, so buy-wait-plant gives
+        // no instant yield). Dead trees (over 40) are removed at the same tick.
         let shouldAgeTrees = (farm.seasonNumber + 1) % 4 == 0;
-        let newAge = if (shouldAgeTrees) { p.treeAge + 1 } else { p.treeAge };
+        let cohortsNow = _parcelCohorts(p.id);
+        let legacyNow : Nat = if (p.plantedTrees > _cohortTrees(cohortsNow)) { p.plantedTrees - _cohortTrees(cohortsNow) } else { 0 };
+        let agedAge = if (shouldAgeTrees and legacyNow > 0) { p.treeAge + 1 } else { p.treeAge };
+        let legacyDead = legacyNow > 0 and agedAge > 40;
+        let newAge = if (legacyDead) { 0 } else { agedAge };
+        let survivingCohorts = if (shouldAgeTrees) {
+          Array.filter<(Nat, Nat)>(cohortsNow, func((y, _)) { GameLogic.treeCohortAge(farm.seasonNumber + 1, y) <= 40 })
+        } else { cohortsNow };
+        let survivingCohortTrees = _cohortTrees(survivingCohorts);
+        let newPlanted : Nat = if (legacyDead or survivingCohortTrees < _cohortTrees(cohortsNow)) {
+          survivingCohortTrees + (if (legacyDead) { 0 } else { legacyNow })
+        } else { p.plantedTrees };
+        if (survivingCohorts.size() != cohortsNow.size()) { _setParcelCohorts(p.id, survivingCohorts) };
 
         { 
           p with 
           organicCertified = isCertifiedNow;
           treeAge = newAge;
+          plantedTrees = newPlanted;
           waterLevel = GameLogic.calculateNextWaterLevel(p.waterLevel, farm.weather);
         }
       }
@@ -2665,6 +2748,7 @@ actor CherryTycoon {
         let parcelId = "parcel_" # Int.toText(Time.now());
         
         // Create new parcel with random properties
+        _setParcelCohorts(parcelId, []); // no ghost cohorts from an earlier parcel with this id
         let newParcel : CherryParcel = {
           id = parcelId;
           ownerId = farm.playerId;
@@ -2750,6 +2834,7 @@ actor CherryTycoon {
         
         // Implementation note: In this simple version, we'll generate a parcel 
         // if it's not already owned, simulating a purchase from the bank.
+        _setParcelCohorts(parcelId, []); // no ghost cohorts from an earlier parcel with this id
         let newParcel : CherryParcel = {
           id = parcelId;
           ownerId = farm.playerId;

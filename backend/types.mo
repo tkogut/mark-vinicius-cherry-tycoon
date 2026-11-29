@@ -450,6 +450,13 @@ module {
     organicKg: Nat; // kg of this sale paid the organic premium (retail only, organic stock first)
     hasProcessingFacility: Bool;
   };
+  // Plan 004 PR1: a parcel's trees by age, for the parcel card and the planting modal.
+  public type TreeCohort = { yearPlanted: Nat; count: Nat; age: Nat };
+  public type ParcelCohorts = {
+    legacyTrees: Nat; // plantedTrees not in any cohort, aged by parcel.treeAge
+    legacyAge: Nat;
+    cohorts: [TreeCohort];
+  };
   public type FarmOverview = {
     playerId: Text;
     playerName: Text;
