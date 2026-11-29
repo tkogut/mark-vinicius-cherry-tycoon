@@ -14,6 +14,9 @@ import {
     buildBuildingEntities, depthKey, TREE_Z_OFFSET, BUILDING_WIDTH_IN_TILES, BUILDING_Y_OFFSET,
     type OrchardBuildingsConfig,
 } from '@/config/buildingSlots';
+import { orchardGround, rectCorners, type Apron, type TilePoint } from '@/config/orchardGround';
+import { BUILDING_SLOTS, BUILDING_SLOT_TILES } from '@/config/buildingSlots';
+import { drawApron, drawSpur } from './orchardGroundArt';
 import { FertilizerTypeMenu } from './FertilizerTypeMenu';
 import { FertilizerType } from '@/lib/gameLogic';
 import { isActionAllowed, type GameAction, type SeasonPhase } from '@/config/phaseConstants';
@@ -46,6 +49,8 @@ interface ImperialOrchardProps {
      * than the game) or "nothing enabled", and both are silent wrong answers.
      */
     currentPhase: SeasonPhase | string;
+    /** UX-16: lawns and access roads on the outer edges of every parcel. On by default; the harness turns it off to prove it never touches the entity z-order. */
+    showAprons?: boolean;
 }
 
 // --- Isometric Projection Calibrator (2D Algebraic) constants ---
@@ -634,6 +639,47 @@ const GroundParcel = React.memo(({ x, y, isSelected, onClick, styles, parcelId, 
     );
 });
 
+// UX-16: one canvas per apron layer. The lawn and road sit BELOW the soil (negative z-index inside the
+// world's own stacking context, which `transform` creates); the spur is drawn over the soil it enters.
+// Both are pointer-events-none like the buildings, so they never catch a click meant for the orchard.
+const ApronCanvas = React.memo(({ apron, kind, phase, seed }: { apron: Apron; kind: 'lawn' | 'spur'; phase: string; seed: number }) => {
+    const ref = useRef<HTMLCanvasElement>(null);
+    const rect = kind === 'lawn' ? apron.lawn : apron.spur;
+    const box = useMemo(() => {
+        const pts = rectCorners(rect).map((p) => projectToIso(p.row, p.col, apron.sector));
+        const margin = 24; // gate posts and rim strokes stand a little outside the rect
+        const minX = Math.min(...pts.map((p) => p.x)) - margin, maxX = Math.max(...pts.map((p) => p.x)) + margin;
+        const minY = Math.min(...pts.map((p) => p.y)) - margin, maxY = Math.max(...pts.map((p) => p.y)) + margin;
+        return { left: Math.floor(minX), top: Math.floor(minY), w: Math.ceil(maxX - minX), h: Math.ceil(maxY - minY) };
+    }, [rect, apron.sector]);
+
+    useEffect(() => {
+        const canvas = ref.current;
+        const ctx = canvas?.getContext('2d');
+        if (!canvas || !ctx) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const project = (p: TilePoint) => {
+            const w = projectToIso(p.row, p.col, apron.sector);
+            return { x: w.x - box.left, y: w.y - box.top };
+        };
+        (kind === 'lawn' ? drawApron : drawSpur)({ ctx, apron, project, phase, seed });
+    }, [apron, box, kind, phase, seed]);
+
+    return (
+        <canvas
+            ref={ref}
+            width={box.w}
+            height={box.h}
+            data-apron={apron.edge}
+            data-apron-kind={kind}
+            data-apron-sector={apron.sector}
+            data-apron-season={phase}
+            className="absolute pointer-events-none select-none"
+            style={{ left: `${box.left}px`, top: `${box.top}px`, zIndex: kind === 'lawn' ? -1 : 0 }}
+        />
+    );
+});
+
 // Bounding box for the per-tree canvas — wider/taller than the old 80x90 DOM
 // box because the Geometric Brass canopy (baseR up to 44px) needs more room
 // than the old blurred-leaf-cluster crown did. The outer click-hit box grows
@@ -987,7 +1033,7 @@ const advanceNpc = (prev: NpcState, cfg: NpcConfig): NpcState => {
             const snapped = { ...prev, r: wp.r, c: wp.c, route: rest };
             return rest.length === 0 ? arrive(snapped) : snapped;};
 
-export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, season, hiredLabor, county = 'Opolski', onAction, automationConfig, buildingsConfig, totalCherries = 0, maxCapacity = 10000, seasonNumber = 1, currentPhase, cohortsById }) => {
+export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, season, hiredLabor, county = 'Opolski', onAction, automationConfig, buildingsConfig, totalCherries = 0, maxCapacity = 10000, seasonNumber = 1, currentPhase, cohortsById, showAprons = true }) => {
 
     // Safety fallback for empty parcels during initialization
     const displayParcels = parcels && parcels.length > 0 ? parcels : [{ id: 'empty-1', plantedTrees: 0, quality: 0 }];
@@ -1307,6 +1353,21 @@ export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, seaso
             }
         }
 
+        // 7. Aprons (UX-16): lawn + road on every OUTER edge, the spur into the orchard beside it. Pushed
+        // with their own depth keys (far below / just above soil) and never touching any other entity's.
+        if (showAprons) {
+            const slotTiles = BUILDING_SLOTS.map((k) => BUILDING_SLOT_TILES[k]);
+            for (const g of orchardGround(sectorsCount, sectorCell, slotTiles)) {
+                for (const apron of g.aprons) {
+                    entities.push({ type: 'apron', key: `apron-${g.sector}-${apron.edge}`, apron, kind: 'lawn', zIndex: -1_000_000 + g.sector });
+                    // Sorted just after the soil tile the drive enters (the tile on the middle of this edge).
+                    const tile = { NW: [2, 0], NE: [0, 2], SE: [2, 4], SW: [4, 2] }[apron.edge];
+                    const mid = projectToIso(tile[0], tile[1], g.sector);
+                    entities.push({ type: 'apron', key: `apron-spur-${g.sector}-${apron.edge}`, apron, kind: 'spur', zIndex: g.sector * 100000 + Math.round(mid.y * 10) + 1 });
+                }
+            }
+        }
+
         // 6. Owned buildings (UX-14). Pushed ONCE, for sector 0 only: infrastructure is
         // farm-level state in Types.PlayerFarm, not a per-parcel property, so repeating the
         // buildings on every sector would misrepresent what the player owns. Slots, depth key
@@ -1316,7 +1377,7 @@ export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, seaso
         }
 
         return entities;
-    }, [displayParcels, sectorsCount, buildingsConfig, season]);
+    }, [displayParcels, sectorsCount, buildingsConfig, season, showAprons]);
 
     // Resolves an NpcState's world position, handling the on-bridge interpolation
     // the same way for workers, the helper, and (as of 2026-08-03) machines —
@@ -1497,6 +1558,18 @@ export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, seaso
                                                     setSelectedParcel({ id: p.id, screenX: e.clientX, screenY: e.clientY, parcel: p });
                                                 }
                                             }}
+                                        />
+                                    );
+                                }
+
+                                if (entity.type === 'apron') {
+                                    return (
+                                        <ApronCanvas
+                                            key={entity.key}
+                                            apron={entity.apron}
+                                            kind={entity.kind}
+                                            phase={seasonStyles.phase}
+                                            seed={entity.apron.sector * 131 + entity.apron.edge.charCodeAt(0) * 17 + entity.apron.edge.charCodeAt(1)}
                                         />
                                     );
                                 }
