@@ -30,6 +30,38 @@ export const getAgeModifier = (treeAge: bigint): number => {
     return 0.0; // Trees too old
 };
 
+// ---------------------------------------------------------------------------
+// Orchard maturation (plan 004, GEO-05 / GEO-07; PR0: pure functions, not wired yet). Mirrors
+// `treeCohortAge`, `matureEquivalentTrees` and `treeDensityFactor` in game_logic.mo. Trees are
+// tracked in cohorts (year planted, count) next to the parcel's legacy trees; yield will use
+// mature-equivalent trees per hectare (MEq) and this density factor.
+// ---------------------------------------------------------------------------
+export const TREE_REFERENCE_DENSITY = 100; // trees per hectare that set the base yield
+export const TREE_MAX_DENSITY = 400; // trees per hectare, the planting cap
+export const TREE_ABOVE_REFERENCE_DIVISOR = 600; // (400 - 100) / 600 = +0.5 at the cap
+
+/** Age of a cohort planted in `yearPlanted` (= seasonNumber / 4 when planted). Never negative. */
+export const treeCohortAge = (seasonNumber: number, yearPlanted: number): number =>
+    Math.max(0, Math.floor(seasonNumber / 4) - yearPlanted);
+
+/** Mature-equivalent trees: legacy trees at the parcel's own age plus each cohort at its own age. */
+export const matureEquivalentTrees = (
+    legacyTrees: number,
+    legacyAge: number,
+    cohorts: ReadonlyArray<readonly [number, number]>,
+    seasonNumber: number,
+): number =>
+    cohorts.reduce(
+        (total, [yearPlanted, count]) => total + count * getAgeModifier(BigInt(treeCohortAge(seasonNumber, yearPlanted))),
+        legacyTrees * getAgeModifier(BigInt(legacyAge)),
+    );
+
+/** Density factor for `meqPerHa` mature-equivalent trees per hectare: 1.0 at 100/ha, 1.5 at 400/ha. */
+export const treeDensityFactor = (meqPerHa: number): number =>
+    meqPerHa <= TREE_REFERENCE_DENSITY
+        ? meqPerHa / TREE_REFERENCE_DENSITY
+        : 1.0 + (Math.min(meqPerHa, TREE_MAX_DENSITY) - TREE_REFERENCE_DENSITY) / TREE_ABOVE_REFERENCE_DIVISOR;
+
 // Soil type modifier
 export const getSoilModifier = (soilType: SoilType): number => {
     if ('SandyClay' in soilType) return 1.0;

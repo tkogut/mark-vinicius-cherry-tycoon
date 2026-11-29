@@ -32,6 +32,58 @@ module {
 
 
 
+  // ============================================================================
+  // ORCHARD MATURATION (plan 004, GEO-05 / GEO-07; PR0: pure functions, not wired yet)
+  //
+  // Trees are tracked in cohorts (year planted, count) next to the parcel's legacy trees
+  // (plantedTrees minus the cohorts, aged by parcel.treeAge). Yield uses mature-equivalent
+  // trees (MEq) per hectare and a density factor: the first 100 trees/ha set the base
+  // yield, each tree above that adds 1/6 of a mature tree, capped at 1.5 at 400/ha.
+  // ============================================================================
+
+  public let TREE_REFERENCE_DENSITY : Float = 100.0; // trees per hectare that set the base yield
+  public let TREE_MAX_DENSITY : Float = 400.0;       // trees per hectare, the planting cap
+  public let TREE_ABOVE_REFERENCE_DIVISOR : Float = 600.0; // (400 - 100) / 600 = +0.5 at the cap
+
+  // Age of a cohort planted in `yearPlanted` (= seasonNumber / 4 when planted), counted with the
+  // same yearly tick as parcel.treeAge. Never negative.
+  public func treeCohortAge(seasonNumber: Nat, yearPlanted: Nat) : Nat {
+    let year = seasonNumber / 4;
+    if (year >= yearPlanted) { year - yearPlanted } else { 0 }
+  };
+
+  // Age modifier of one tree of `age` years; a dead tree (over 40) contributes nothing.
+  private func treeAgeContribution(age: Nat) : Float {
+    switch (getTreeAgeModifier(age)) {
+      case (?m) { m };
+      case null { 0.0 };
+    }
+  };
+
+  // Mature-equivalent trees: legacy trees at the parcel's own age plus each cohort at its own age.
+  public func matureEquivalentTrees(
+    legacyTrees: Nat,
+    legacyAge: Nat,
+    cohorts: [(Nat, Nat)],
+    seasonNumber: Nat
+  ) : Float {
+    var total = Float.fromInt(legacyTrees) * treeAgeContribution(legacyAge);
+    for ((yearPlanted, count) in cohorts.vals()) {
+      total += Float.fromInt(count) * treeAgeContribution(treeCohortAge(seasonNumber, yearPlanted));
+    };
+    total
+  };
+
+  // Density factor for `meqPerHa` mature-equivalent trees per hectare: linear up to the reference
+  // density (1.0), then 1 + (min(d, 400) - 100) / 600, i.e. 1.5 at 400/ha.
+  public func treeDensityFactor(meqPerHa: Float) : Float {
+    if (meqPerHa <= TREE_REFERENCE_DENSITY) { meqPerHa / TREE_REFERENCE_DENSITY }
+    else {
+      let capped = if (meqPerHa > TREE_MAX_DENSITY) { TREE_MAX_DENSITY } else { meqPerHa };
+      1.0 + (capped - TREE_REFERENCE_DENSITY) / TREE_ABOVE_REFERENCE_DIVISOR
+    }
+  };
+
   // Soil type modifier
   private func getSoilModifier(soilType: SoilType) : Float {
     switch (soilType) {
