@@ -16,6 +16,8 @@ import {
     calculateRetailPrice,
     organicSaleKg,
     TREE_PLANTING_COST,
+    harvestOutcome,
+    maxStorageCapacity,
     calculateWholesalePrice,
     calculateAverageQualityScore,
     getSeasonSaleMultiplier,
@@ -247,6 +249,8 @@ export function useGuestFarm() {
     // is not modelled for guests.
     const guestSold = useRef<{ season: bigint; kg: number } | null>(null);
     const guestHarvest = useRef<{ season: bigint; kg: number } | null>(null);
+    const guestHarvestProduced = useRef<number>(0); // kg the trees produced (the market scale follows this, not what fit)
+    const guestHarvestCap = useRef<number | null>(null); // kg that fit in the storage for the harvest in flight (ECON-25)
 
     const mockHarvestCherries = useCallback(async (parcelId: string) => {
         // Plan 004: a parcel with no bearing tree is rejected, as the canister does, before any state changes
@@ -255,13 +259,19 @@ export function useGuestFarm() {
         if (f0 && parcel0) {
             const preview = calculateYieldBreakdown(parcel0, f0.infrastructure, null, null, 1.0, getGuestCohorts(parcelId), Number(f0.seasonNumber));
             if (preview.parcelYield <= 0) throw new Error("No bearing trees: young trees bear from next season, or the trees have died (over 40 years).");
+            // ECON-25: only what fits in the storage is picked; a full storage rejects the harvest
+            const outcome = harvestOutcome(Math.floor(preview.parcelYield), Number(f0.inventory.cherries + f0.inventory.organicCherries),
+                maxStorageCapacity(f0.infrastructure.reduce((lvl, i) => ('Warehouse' in i.infraType ? Math.max(lvl, Number(i.level)) : lvl), 0)));
+            if (outcome.rejected) throw new Error("Storage is full. Sell cherries or enlarge the warehouse before harvesting.");
+            guestHarvestCap.current = outcome.taken;
+            guestHarvestProduced.current = Math.floor(preview.parcelYield);
         }
         let harvestedAmount = 0n;
         mutateLocal(f => {
             const pIdx = f.parcels.findIndex(p => p.id === parcelId);
             if (pIdx >= 0) {
                 const yieldBreakdown = calculateYieldBreakdown(f.parcels[pIdx], f.infrastructure, null, null, 1.0, getGuestCohorts(parcelId), Number(f.seasonNumber));
-                harvestedAmount = BigInt(Math.floor(yieldBreakdown.parcelYield));
+                harvestedAmount = BigInt(Math.min(Math.floor(yieldBreakdown.parcelYield), guestHarvestCap.current ?? Math.floor(yieldBreakdown.parcelYield)));
                 if (f.parcels[pIdx].organicCertified) {
                     f.inventory.organicCherries += harvestedAmount;
                 } else {
@@ -277,7 +287,7 @@ export function useGuestFarm() {
             const prev = guestHarvest.current;
             guestHarvest.current = {
                 season: localFarm.seasonNumber,
-                kg: (prev && prev.season === localFarm.seasonNumber ? prev.kg : 0) + Number(harvestedAmount),
+                kg: (prev && prev.season === localFarm.seasonNumber ? prev.kg : 0) + (guestHarvestProduced.current || Number(harvestedAmount)),
             };
         }
         return harvestedAmount;

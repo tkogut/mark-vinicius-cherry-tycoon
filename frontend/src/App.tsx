@@ -10,6 +10,7 @@ import { PlantingModal } from "@/components/farm/modals/PlantingModal"
 import { SellModal } from '@/components/farm/modals/SellModal';
 import { CompetitorsPanel } from "@/components/social/CompetitorsPanel";
 import { SkipHarvestDialog } from "@/components/farm/modals/SkipHarvestDialog";
+import { StorageOverflowDialog } from "@/components/farm/modals/StorageOverflowDialog";
 import { OrganicApplicationDialog } from "@/components/farm/modals/OrganicApplicationDialog";
 import { OrganicCertificateDialog } from "@/components/farm/modals/OrganicCertificateDialog";
 import { useMarketScale } from "@/hooks/useMarketScale";
@@ -35,7 +36,7 @@ import { FarmStatsModal } from "@/components/farm/modals/FarmStatsModal"
 import { HiringModal } from "@/components/farm/HiringModal"
 import { useInstallPrompt } from "@/utils/pwa"
 import { useToast } from "@/components/ui/use-toast"
-import { calculateYieldBreakdown, getUpkeepDrift, FERTILIZER_TYPES, maxStorageCapacity, countUnharvestedParcels, maxPlantableTrees } from "@/lib/gameLogic"
+import { calculateYieldBreakdown, getUpkeepDrift, FERTILIZER_TYPES, maxStorageCapacity, countUnharvestedParcels, maxPlantableTrees, harvestOutcome } from "@/lib/gameLogic"
 import { PhaseIndicator } from "@/components/season/PhaseIndicator"
 import { WeatherEventModal, WeatherEventType } from "@/components/season/WeatherEventModal"
 import { WeatherOverlay } from "@/components/season/WeatherOverlay"
@@ -259,6 +260,35 @@ function AppContent() {
         }
     };
 
+    // ECON-25: a harvest that does not fit in the storage loses the surplus, so ask first. The canister's
+    // previewHarvest is the authority for a signed-in player; a guest gets the local estimate.
+    const [storageWarning, setStorageWarning] = useState<{ parcelId: string; yieldKg: number; freeKg: number; lostKg: number } | null>(null);
+    const doHarvest = (parcelId: string) => {
+        harvest.mutate(parcelId, {
+            onSuccess: (amount: bigint) => { boostHarvestVelocity(); showCertificateOnce(parcelId, Number(amount)); },
+        });
+    };
+    const requestHarvest = async (parcelId: string) => {
+        let warning: { yieldKg: number; freeKg: number; lostKg: number } | null = null;
+        try {
+            if (isAuthenticated && backendActor) {
+                const r = await backendActor.previewHarvest(parcelId);
+                if ('Ok' in r && r.Ok.lostKg > 0n && r.Ok.freeKg > 0n) {
+                    warning = { yieldKg: Number(r.Ok.yieldKg), freeKg: Number(r.Ok.freeKg), lostKg: Number(r.Ok.lostKg) };
+                }
+            } else if (farm) {
+                const parcel = farm.parcels.find(p => p.id === parcelId);
+                if (parcel) {
+                    const produced = Math.trunc(calculateYieldBreakdown(parcel, farm.infrastructure, null, null, 1.0, cohortsById[parcelId] ?? [], Number(farm.seasonNumber)).parcelYield);
+                    const o = harvestOutcome(produced, Number(farm.inventory.cherries) + Number(farm.inventory.organicCherries), maxCapacity);
+                    if (o.lost > 0 && !o.rejected) warning = { yieldKg: produced, freeKg: o.free, lostKg: o.lost };
+                }
+            }
+        } catch { /* no preview: the harvest itself decides */ }
+        if (warning) setStorageWarning({ parcelId, ...warning });
+        else doHarvest(parcelId);
+    };
+
     const handleParcelAction = (
         action: 'plant' | 'water' | 'fertilize' | 'harvest' | 'organic' | 'prune',
         parcelId: string,
@@ -291,9 +321,7 @@ function AppContent() {
         if (action === 'water') {
             water.mutate(parcelId);
         } else if (action === 'harvest') {
-            harvest.mutate(parcelId, {
-                onSuccess: (amount: bigint) => { boostHarvestVelocity(); showCertificateOnce(parcelId, Number(amount)); },
-            });
+            void requestHarvest(parcelId);
         } else if (action === 'fertilize') {
             fertilize.mutate({ parcelId, fertilizerType });
         } else if (action === 'organic') {
@@ -543,6 +571,17 @@ function AppContent() {
                     organicKg={certificate.kg}
                     seasonNumber={certificate.seasonNumber}
                     onClose={() => setCertificate(null)}
+                />
+            )}
+
+            {storageWarning && (
+                <StorageOverflowDialog
+                    open
+                    yieldKg={storageWarning.yieldKg}
+                    freeKg={storageWarning.freeKg}
+                    lostKg={storageWarning.lostKg}
+                    onGoBack={() => setStorageWarning(null)}
+                    onHarvest={() => { const id = storageWarning.parcelId; setStorageWarning(null); doHarvest(id); }}
                 />
             )}
 
