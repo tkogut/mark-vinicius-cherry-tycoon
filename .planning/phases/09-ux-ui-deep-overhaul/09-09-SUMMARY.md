@@ -43,3 +43,7 @@ completed: 2026-11-29
 ## Conflict risk with 09-05/07/08
 
 `ImperialOrchard.tsx`: the `staticEntities` memo (new step 6 and its dependency list), the entity render switch (new `building` branch before `perimeter`), the props destructuring line, and the import block. 09-05 (god-rays overlay) and 09-08 (machine gating, `machineWalkers`) edit neighbouring lines. `orchardHarness.tsx` and `App.tsx` (the config and the prop line) are also shared.
+
+
+## Follow-up 2026-11-29: the south-west edge too (owner's request)
+The owner asked to use the south-west edge as well, to put more space between the buildings. Slots 1 and 2 (Warehouse, Cold Storage) stay on the north-west edge (col -1.5, rows 0.5 and 3); slots 3 and 4 (Processing Facility, Social Facilities) stand on the south-west edge (row 8, cols -0.5 and 3), 3.5 tiles apart. Parcels grow up-right (-row) and down-right (+col), so both edges are free whatever the number of parcels (looked at with 1, 2 and 4 parcels in harness screenshots). Tests: the geometry test now asserts the two edges, the neighbour-area test, and a new spacing test (anchors at least one sprite width, 134 px, apart; putting two slots on the same tile fails it). The row-8 buildings face south-west toward the viewer; not looked at on narrow screens or with zoom/pan.

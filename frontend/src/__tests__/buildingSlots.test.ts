@@ -46,27 +46,45 @@ describe('owned buildings in the orchard (UX-14)', () => {
         expect({ ...l2[0], src: '' }).toEqual({ ...l1[0], src: '' });
     });
 
-    it('every slot is on the free north-west border: outside the planted grid, behind and left of the tile beside it', () => {
-        // Plan 09-09 said NE edge and "smaller Y than every planted tile". The NE edge is taken by
-        // parcel 2 (see BUILDING_SLOT_TILES), and no border edge that slopes can satisfy the second
-        // clause, so the invariants are: column < 0 (no tree can stand there) and strictly above and
-        // to the left of the planted tile (row, 0) beside it.
-        for (const type of BUILDING_SLOTS) {
+    it('every slot stands on a free border: outside the planted grid, on the north-west or the south-west edge', () => {
+        // Plan 09-09 said NE edge. The NE edge is taken by parcel 2 (see BUILDING_SLOT_TILES). The owner
+        // then asked for the south-west edge as well, to spread the buildings. Parcels only grow
+        // up-right (-row) and down-right (+col), so col < 0 with row >= 0 (north-west) and row > 4 with
+        // col < 5 (south-west) are never inside a parcel, whatever their number.
+        const NW = ['warehouse', 'coldStorage'] as const;
+        const SW = ['processingPlant', 'socialFacilities'] as const;
+        for (const type of NW) {
             const { row, col } = BUILDING_SLOT_TILES[type];
-            expect(col).toBeLessThan(0);
-            const slot = projectToIso(row, col, 0);
-            const beside = projectToIso(row, 0, 0);
-            expect(slot.y).toBeLessThan(beside.y);
-            expect(slot.x).toBeLessThan(beside.x);
+            expect(col, type).toBeLessThan(0);
+            expect(row, type).toBeGreaterThanOrEqual(0);
+        }
+        for (const type of SW) {
+            const { row, col } = BUILDING_SLOT_TILES[type];
+            expect(row, type).toBeGreaterThan(4);
+            expect(col, type).toBeLessThan(5);
         }
     });
 
     it('no slot lies inside the area a neighbouring parcel can occupy', () => {
-        // Parcels only grow up-right (+u) and down-right (+v), so every neighbour sits at col >= 0 or
-        // row < 0 relative to parcel 1. A slot with col < 0 and row >= 0 is never inside one.
+        // Neighbours sit at row < 0 (up-right) or col >= 5 (down-right) relative to parcel 1.
         for (const type of BUILDING_SLOTS) {
             const { row, col } = BUILDING_SLOT_TILES[type];
-            expect(col < 0 && row >= 0).toBe(true);
+            const insideGrid = row >= 0 && row <= 4 && col >= 0 && col <= 4;
+            const insideNeighbour = row < 0 || col >= 5;
+            expect(insideGrid || insideNeighbour, type).toBe(false);
+        }
+    });
+
+    it('the buildings do not touch: at least a sprite width (134 px) between any two anchors', () => {
+        // The owner asked for bigger gaps between the buildings by using a second edge.
+        for (let a = 0; a < BUILDING_SLOTS.length; a++) {
+            for (let b = a + 1; b < BUILDING_SLOTS.length; b++) {
+                const A = BUILDING_SLOT_TILES[BUILDING_SLOTS[a]];
+                const B = BUILDING_SLOT_TILES[BUILDING_SLOTS[b]];
+                const pa = projectToIso(A.row, A.col, 0);
+                const pb = projectToIso(B.row, B.col, 0);
+                expect(Math.hypot(pa.x - pb.x, pa.y - pb.y), `${BUILDING_SLOTS[a]} / ${BUILDING_SLOTS[b]}`).toBeGreaterThanOrEqual(134);
+            }
         }
     });
 

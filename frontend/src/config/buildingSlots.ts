@@ -1,7 +1,8 @@
 // Where the player's owned buildings stand in the orchard (UX-14 / plan 09-09).
 //
-// Fixed, type-keyed slots on the parcel's North-West border (the plan said North / North-East;
-// see BUILDING_SLOT_TILES for why that edge could not be used). The owner's own rationale
+// Fixed, type-keyed slots on the parcel's North-West and South-West borders (the plan said North / North-East;
+// see BUILDING_SLOT_TILES for why that edge could not be used; the owner then asked for the
+// South-West edge too, to put more space between the buildings). The owner's own rationale
 // for the edge, verbatim, because it explains a constraint that is invisible from the code:
 //
 //   "Wszystkie wygenerowane assety... mają rzut 3/4 skierowany fasadą i drzwiami w stronę
@@ -46,10 +47,13 @@ export const BUILDING_SLOTS: readonly BuildingSlotKey[] = [
  * one tile.
  */
 export const BUILDING_SLOT_TILES: Record<BuildingSlotKey, { row: number; col: number }> = {
-    warehouse: { row: 1, col: -1.5 },
-    coldStorage: { row: 2.5, col: -1.5 },
-    processingPlant: { row: 4, col: -1.5 },
-    socialFacilities: { row: 5.5, col: -1.5 },
+    // North-west edge (col -1.5): the two big stores, slots 1 and 2, 2.5 tiles apart.
+    warehouse: { row: 0.5, col: -1.5 },
+    coldStorage: { row: 3, col: -1.5 },
+    // South-west edge (row 8, 3.5 tiles beyond the planted grid): slots 3 and 4, 3.5 tiles apart,
+    // so the four buildings are spread over two edges and no longer touch (the owner's request).
+    processingPlant: { row: 8, col: -0.5 },
+    socialFacilities: { row: 8, col: 3 },
 };
 
 /** Sprite width as a multiple of the tile width, so the footprint follows the tile geometry. */
