@@ -11,7 +11,8 @@ import { Coins, TrendingUp, Truck, Store, MapPin, Calendar, Users, AlertTriangle
 import { useMarketPrices } from '@/hooks/useMarketPrices';
 import { useFarm } from '@/hooks/useFarm';
 import { useSaleQuote } from '@/hooks/useSaleQuote';
-import { getSeasonSaleMultiplier, calculateWholesalePrice, calculateAverageQualityScore, marketMultiplierFor } from '@/lib/gameLogic';
+import { getSeasonSaleMultiplier, calculateWholesalePrice, calculateAverageQualityScore, marketMultiplierFor, marketAISupplyBreakdown, marketBaselineKg, marketDemandKg, MARKET_K_INIT } from '@/lib/gameLogic';
+import { MarketBoard } from './MarketBoard';
 
 interface SellModalProps {
     isOpen: boolean;
@@ -138,9 +139,32 @@ export const SellModal: React.FC<SellModalProps> = ({
     const demandMultiplier = quote ? quote.marketMultiplier : pricingFactors?.demandMultiplier;
     const estimatedTotal = quote ? Number(quote.revenue) : Math.floor(amount * unitPrice);
 
+    // Market Board inputs (ECON-21 PR3): the canister's numbers when there is a quote, the mirror's otherwise.
+    const boardProps = useMemo(() => {
+        if (!farm) return null;
+        const seasonNumber = Number(farm.seasonNumber);
+        const k = quote ? Number(quote.marketScaleKg) : MARKET_K_INIT;
+        const ai = marketAISupplyBreakdown(farm.currentSeason, seasonNumber, k);
+        const baselineKg = quote ? Number(quote.baselineKg) : marketBaselineKg(k);
+        const demandKg = quote ? Number(quote.seasonDemandKg) : marketDemandKg(farm.currentSeason, k);
+        const mult = quote ? quote.marketMultiplier : (pricingFactors?.demandMultiplier ?? 1);
+        return {
+            exact: !!quote,
+            season: Object.keys(farm.currentSeason)[0],
+            quantityKg: amount,
+            soldThisSeasonKg: quote ? Number(quote.soldThisSeasonKg) : 0,
+            marketScaleKg: k,
+            demandKg,
+            baselineKg,
+            aiKg: ai,
+            baseUnitPrice: mult > 0 ? unitPrice / mult : 0,
+            averageMultiplier: mult,
+        };
+    }, [farm, quote, amount, pricingFactors, unitPrice]);
+
     return (
         <Dialog open={isOpen} onOpenChange={onClose}>
-            <DialogContent className="sm:max-w-[650px] bg-slate-950 border-slate-800 text-slate-100">
+            <DialogContent className="sm:max-w-[650px] max-h-[90vh] overflow-y-auto bg-slate-950 border-slate-800 text-slate-100">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2 text-2xl font-light">
                         <Coins className="h-6 w-6 text-amber-500" />
@@ -304,7 +328,7 @@ export const SellModal: React.FC<SellModalProps> = ({
                                         {unitPrice.toFixed(2)} <span className="text-sm font-normal text-slate-400">PLN</span>
                                     </div>
                                     <div className="text-xs text-emerald-500/80 mt-1 flex items-center">
-                                        Estimate: excludes regional market saturation
+                                        {quote ? 'Exact quote from the server' : 'Estimate: excludes regional market saturation'}
                                     </div>
                                 </div>
 
@@ -331,6 +355,7 @@ export const SellModal: React.FC<SellModalProps> = ({
                         </div>
 
                     </Tabs>
+                    {boardProps && <div className="mt-4"><MarketBoard {...boardProps} /></div>}
                 </div>
 
                 <DialogFooter className="sm:justify-between items-center">
