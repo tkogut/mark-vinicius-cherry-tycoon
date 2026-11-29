@@ -32,9 +32,7 @@ Format: `### <short rule>` / **Was:** what I believed / **Actually:** what was t
 
 ### A passing component test does not show a bar you can see (09-04)
 
-**Was:** the Bar Meter and its 22 tests were green, so the dock looked finished.
-**Actually:** in the browser every track was invisible at 0% fill: the track token (`charcoal-light`) was the same colour as the panel it sat on. Tests assert `aria-valuenow`, never contrast. A second look at 768 px found the "Diagnostics" title and the Reserves caption clipped.
-**Rule:** any new visual primitive gets one look in a real browser at 0%, at a full value, and at 768 px before the PR is called ready. A bounded meter's track needs its own outline or a surface it contrasts with.
+**Rule:** any new visual primitive gets one look in a real browser at 0%, at a full value, and at 768 px before the PR is called ready. A bounded meter's track needs its own outline or a surface it contrasts with. Full story (invisible tracks, a clipped title): `docs/lessons-archive.md`.
 
 ## Tooling traps
 
