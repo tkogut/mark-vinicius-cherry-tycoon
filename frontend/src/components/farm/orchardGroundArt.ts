@@ -5,7 +5,7 @@
 // once per canvas in an effect. Seasons follow the same phase mapping as the tiles.
 
 import { mapPhaseToSeason } from './geometricBrassTree';
-import { ROAD_NEAR, type Apron, type TilePoint, type TileRect } from '@/config/orchardGround';
+import { ROAD_NEAR, type Apron, type RoadPiece, type TilePoint, type TileRect } from '@/config/orchardGround';
 
 type Season = ReturnType<typeof mapPhaseToSeason>;
 type Project = (p: TilePoint) => { x: number; y: number };
@@ -99,7 +99,7 @@ export function drawApron({ ctx, apron, project, phase, seed }: DrawApronOptions
     const season = mapPhaseToSeason(phase);
     const pal = PALETTE[season];
     const rnd = rng32(seed);
-    const { lawn, road, edge } = apron;
+    const { lawn, edge } = apron;
     const col = isColEdge(edge);
     const outward = (edge === 'NW' || edge === 'NE') ? -1 : 1;
     const gridEdge = (edge === 'NW' || edge === 'NE') ? -0.5 : 4.5;
@@ -167,67 +167,9 @@ export function drawApron({ ctx, apron, project, phase, seed }: DrawApronOptions
     ctx.lineWidth = 2;
     line(ctx, project, at(edge, gridEdge + outward * apron.depth, alongLo), at(edge, gridEdge + outward * apron.depth, alongHi));
 
-    // Road: kerbs, gravel, wheel ruts and pebbles.
-    drawRoad(ctx, project, road, edge, pal, rnd, season);
     ctx.restore();
 }
 
-function drawRoad(
-    ctx: CanvasRenderingContext2D, project: Project, road: TileRect, edge: Apron['edge'],
-    pal: Palette, rnd: () => number, season: Season,
-) {
-    const col = isColEdge(edge);
-    const alongLo = col ? road.r0 : road.c0, alongHi = col ? road.r1 : road.c1;
-    const acrossLo = col ? road.c0 : road.r0, acrossHi = col ? road.c1 : road.r1;
-    const mid = (acrossLo + acrossHi) / 2;
-
-    // Kerb (a slightly larger dark band), then the gravel on top.
-    const grow = 0.07;
-    poly(ctx, project, col
-        ? { r0: alongLo, r1: alongHi, c0: acrossLo - grow, c1: acrossHi + grow }
-        : { r0: acrossLo - grow, r1: acrossHi + grow, c0: alongLo, c1: alongHi });
-    ctx.fillStyle = pal.kerb;
-    ctx.fill();
-    poly(ctx, project, road);
-    ctx.fillStyle = pal.gravel;
-    ctx.fill();
-    ctx.save();
-    poly(ctx, project, road);
-    ctx.clip();
-
-    // Lighter crown down the middle, ruts either side.
-    ctx.strokeStyle = pal.gravelLight;
-    ctx.globalAlpha = 0.55;
-    ctx.lineWidth = 5;
-    line(ctx, project, at(edge, mid, alongLo), at(edge, mid, alongHi));
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = pal.gravelDark;
-    ctx.lineWidth = 1.6;
-    for (const off of [-0.14, 0.14]) {
-        line(ctx, project, at(edge, mid + off, alongLo), at(edge, mid + off, alongHi));
-    }
-    // Pebbles.
-    const n = Math.round((alongHi - alongLo) * (acrossHi - acrossLo) * 40);
-    for (let i = 0; i < n; i++) {
-        const p = project(at(edge, acrossLo + rnd() * (acrossHi - acrossLo), alongLo + rnd() * (alongHi - alongLo)));
-        ctx.fillStyle = rnd() < 0.5 ? pal.gravelDark : pal.gravelLight;
-        ctx.fillRect(p.x, p.y, 1.6, 1.2);
-    }
-    if (season === 'winter') {
-        // Snow banked along both kerbs and drifting in patches.
-        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-        ctx.lineWidth = 3;
-        for (const a of [acrossLo + 0.03, acrossHi - 0.03]) line(ctx, project, at(edge, a, alongLo), at(edge, a, alongHi));
-        ctx.fillStyle = 'rgba(255,255,255,0.7)';
-        for (let i = 0; i < 6; i++) {
-            const p = project(at(edge, mid + (rnd() - 0.5) * 0.3, alongLo + rnd() * (alongHi - alongLo)));
-            ctx.beginPath();
-            ctx.ellipse(p.x, p.y, 5 + rnd() * 4, 2 + rnd() * 1.5, 0, 0, Math.PI * 2);
-            ctx.fill();
-        }
-    }
-    ctx.restore();
-}
 
 /** The drive from the road into the orchard, with a pair of gate posts where it crosses the grid edge. */
 export function drawSpur({ ctx, apron, project, phase, seed }: DrawApronOptions) {
@@ -286,6 +228,82 @@ export function drawSpur({ ctx, apron, project, phase, seed }: DrawApronOptions)
             ctx.fillStyle = 'rgba(255,255,255,0.95)';
             ctx.fillRect(base.x - 3, base.y - 21, 6, 2.5);
         }
+    }
+    ctx.restore();
+}
+
+export interface DrawRoadsOptions {
+    ctx: CanvasRenderingContext2D;
+    pieces: readonly RoadPiece[];
+    /** Maps a tile coordinate of a sector's frame to a point on THIS canvas. */
+    project: (sector: number, p: TilePoint) => { x: number; y: number };
+    phase: string;
+    seed: number;
+}
+
+/**
+ * The whole road network in one pass, so that corners, junctions and spurs are one continuous gravel
+ * surface: every kerb first (a rect grown a little on all sides), then every gravel rect on top of
+ * them, then the crown, ruts and pebbles. Drawing piece by piece would let one road's kerb cut across its
+ * neighbour's gravel at every turn.
+ */
+export function drawRoads({ ctx, pieces, project, phase, seed }: DrawRoadsOptions) {
+    const season = mapPhaseToSeason(phase);
+    const pal = PALETTE[season];
+    const rnd = rng32(seed ^ 0x2545f491);
+    const pathOf = (p: RoadPiece, r: TileRect) => poly(ctx, (q) => project(p.sector, q), r);
+    const grow = 0.07;
+
+    ctx.save();
+    ctx.fillStyle = pal.kerb;
+    for (const p of pieces) {
+        pathOf(p, { r0: p.rect.r0 - grow, r1: p.rect.r1 + grow, c0: p.rect.c0 - grow, c1: p.rect.c1 + grow });
+        ctx.fill();
+    }
+    ctx.fillStyle = pal.gravel;
+    for (const p of pieces) {
+        pathOf(p, p.rect);
+        ctx.fill();
+    }
+
+    for (const p of pieces) {
+        const proj = (q: TilePoint) => project(p.sector, q);
+        ctx.save();
+        pathOf(p, p.rect);
+        ctx.clip();
+        const area = (p.rect.r1 - p.rect.r0) * (p.rect.c1 - p.rect.c0);
+        const pebbles = Math.round(area * 40);
+        for (let i = 0; i < pebbles; i++) {
+            const q = proj({ row: p.rect.r0 + rnd() * (p.rect.r1 - p.rect.r0), col: p.rect.c0 + rnd() * (p.rect.c1 - p.rect.c0) });
+            ctx.fillStyle = rnd() < 0.5 ? pal.gravelDark : pal.gravelLight;
+            ctx.fillRect(q.x, q.y, 1.6, 1.2);
+        }
+        if (p.line && p.axis) {
+            const L = p.line;
+            const pt = (across: number, along: number): TilePoint =>
+                p.axis === 'row' ? { row: along, col: across } : { row: across, col: along };
+            const rut = p.kind === 'building' ? 0.1 : 0.14;
+            ctx.strokeStyle = pal.gravelLight;
+            ctx.globalAlpha = 0.55;
+            ctx.lineWidth = 5;
+            line(ctx, proj, pt(L.across, L.from), pt(L.across, L.to));
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = pal.gravelDark;
+            ctx.lineWidth = 1.6;
+            for (const off of [-rut, rut]) line(ctx, proj, pt(L.across + off, L.from), pt(L.across + off, L.to));
+        }
+        if (season === 'winter') {
+            // Snow drifting over the gravel in patches.
+            ctx.fillStyle = 'rgba(255,255,255,0.7)';
+            const patches = 1 + Math.round(area * 4);
+            for (let i = 0; i < patches; i++) {
+                const q = proj({ row: p.rect.r0 + rnd() * (p.rect.r1 - p.rect.r0), col: p.rect.c0 + rnd() * (p.rect.c1 - p.rect.c0) });
+                ctx.beginPath();
+                ctx.ellipse(q.x, q.y, 5 + rnd() * 4, 2 + rnd() * 1.5, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        ctx.restore();
     }
     ctx.restore();
 }

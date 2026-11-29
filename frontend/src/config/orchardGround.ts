@@ -44,6 +44,8 @@ export const SPUR_HALF_WIDTH = 0.4;
 export const SPUR_INSIDE = 0.5;
 /** The tile the bridges cross at, in both axes (ImperialOrchard's BRIDGE_ROW / BRIDGE_COL). */
 export const SPUR_TILE = 2;
+/** Gravel overlap where two collinear road segments meet across a gap. */
+export const ROAD_OVERLAP = 0.03;
 
 interface EdgeDef {
     /** 'col' edges (NW, SE) have a constant col and run along the rows; 'row' edges the other way round. */
@@ -64,9 +66,20 @@ const EDGE_DEFS: Record<ApronEdge, EdgeDef> = {
     SW: { axis: 'row', dir: 1, edge: GRID_MAX, du: -1, dv: 0, startEdge: 'NW', endEdge: 'SE' },
 };
 
+/**
+ * What lies beyond one end of an edge's strip:
+ *  - 'corner':    the adjacent edge of this sector is outer too, so the road TURNS into it (convex corner);
+ *  - 'collinear': a neighbour continues this edge, so the road runs on across the gap;
+ *  - 'concave':   a neighbour exists but ITS edge is shared (the pocket of an L), so the road turns the
+ *                 other way, into the outer edge of the neighbour's neighbour.
+ */
+export type EndKind = 'corner' | 'collinear' | 'concave';
+
 export interface Apron {
     sector: number;
     edge: ApronEdge;
+    /** What the road does at the low (start) and high (end) along-coordinate of this edge. */
+    ends: { start: EndKind; end: EndKind };
     /** Lawn depth in tiles (at least LAWN_DEPTH; more where a building slot lies further out). */
     depth: number;
     lawn: TileRect;
@@ -139,27 +152,35 @@ export function orchardGround(
         const aprons = outer.map((edge): Apron => {
             const d = EDGE_DEFS[edge];
             const depth = depthOf(edge);
-            // How far the strip runs past the grid at each end: half a gap when a neighbour continues
-            // it, otherwise far enough to close the corner with the adjacent outer edge.
-            const neighbourAt = (e: ApronEdge) => {
+            // How far the strip runs past the grid at each end (see EndKind): the lawn closes a corner with
+            // the adjacent lawn's depth, meets a continuing neighbour in the middle of the gap, and in a
+            // concave pocket reaches the far side of the neighbour's own lawn. The road is the same story.
+            const endKind = (e: ApronEdge): EndKind => {
                 const nd = EDGE_DEFS[e];
-                return occupied.has(key({ u: cell.u + nd.du, v: cell.v + nd.dv }));
+                const n = { u: cell.u + nd.du, v: cell.v + nd.dv };
+                if (!occupied.has(key(n))) return 'corner';
+                return occupied.has(key({ u: n.u + d.du, v: n.v + d.dv })) ? 'concave' : 'collinear';
             };
-            const over = (e: ApronEdge, free: number) => (neighbourAt(e) ? half : free);
+            const ends = { start: endKind(d.startEdge), end: endKind(d.endEdge) };
+            const lawnOver = (k: EndKind, e: ApronEdge) =>
+                k === 'corner' ? depthOf(e) : k === 'collinear' ? half : SECTOR_GAP_TILES;
+            // 'collinear' overlaps its neighbour a hair so two gravel rects never leave a seam.
+            const roadOver = (k: EndKind) =>
+                k === 'corner' ? ROAD_FAR : k === 'collinear' ? half + ROAD_OVERLAP : SECTOR_GAP_TILES - ROAD_NEAR;
             const lawn = band(
                 d, 0, depth,
-                GRID_MIN - over(d.startEdge, depthOf(d.startEdge)),
-                GRID_MAX + over(d.endEdge, depthOf(d.endEdge)),
+                GRID_MIN - lawnOver(ends.start, d.startEdge),
+                GRID_MAX + lawnOver(ends.end, d.endEdge),
             );
             const road = band(
                 d, ROAD_NEAR, ROAD_FAR,
-                GRID_MIN - over(d.startEdge, ROAD_FAR),
-                GRID_MAX + over(d.endEdge, ROAD_FAR),
+                GRID_MIN - roadOver(ends.start),
+                GRID_MAX + roadOver(ends.end),
             );
             const spur = band(d, -SPUR_INSIDE, ROAD_FAR, SPUR_TILE - SPUR_HALF_WIDTH, SPUR_TILE + SPUR_HALF_WIDTH);
             const slotsCovered = own.filter((s) =>
                 s.row >= lawn.r0 && s.row <= lawn.r1 && s.col >= lawn.c0 && s.col <= lawn.c1);
-            return { sector, edge, depth, lawn, road, spur, slotsCovered };
+            return { sector, edge, ends, depth, lawn, road, spur, slotsCovered };
         });
 
         return { sector, cell, outer, aprons };
@@ -173,3 +194,150 @@ export const rectCorners = (r: TileRect): TilePoint[] => [
 
 export const rectContains = (r: TileRect, p: TilePoint) =>
     p.row >= r.r0 && p.row <= r.r1 && p.col >= r.c0 && p.col <= r.c1;
+
+// ---- The road network (UX-16, owner feedback: roads must turn and connect) --------------------------
+
+/** Offset of a sector's frame in tile units, in the frame of sector 0 (+u is up-right = -row, +v is down-right = +col). */
+export const sectorOffsetTiles = (cell: SectorCellLike) => ({
+    row: -cell.u * (GRID_MAX - GRID_MIN + SECTOR_GAP_TILES),
+    col: cell.v * (GRID_MAX - GRID_MIN + SECTOR_GAP_TILES),
+});
+
+export interface RoadPiece {
+    /** 'road': a straight edge road; 'corner': the square where two outer edges turn into each other; 'junction':
+     *  the square joining two roads around a concave pocket; 'building': a spur to a building's door. */
+    kind: 'road' | 'corner' | 'junction' | 'building';
+    sector: number;
+    rect: TileRect;
+    /** Direction of travel for 'road' and 'building'. */
+    axis?: 'row' | 'col';
+    /** For 'road' and 'building': where the centre line and ruts are drawn (`across` = the fixed coordinate). */
+    line?: { across: number; from: number; to: number };
+    /** For 'building': which slot it serves. */
+    building?: string;
+}
+
+const laneMid = (a: Apron) => {
+    const d = EDGE_DEFS[a.edge];
+    return d.edge + d.dir * (ROAD_NEAR + ROAD_FAR) / 2;
+};
+
+/** The squares at turns: every convex corner (two adjacent outer edges) and every concave junction. */
+function turnPieces(ground: readonly SectorGround[]): RoadPiece[] {
+    const out: RoadPiece[] = [];
+    const seen = new Set<string>();
+    const lane = ROAD_FAR - ROAD_NEAR;
+    for (const g of ground) {
+        for (const a of g.aprons) {
+            const d = EDGE_DEFS[a.edge];
+            for (const which of ['start', 'end'] as const) {
+                const kind = a.ends[which];
+                if (kind === 'collinear') continue;
+                if (kind === 'corner') {
+                    const adjEdge = which === 'start' ? d.startEdge : d.endEdge;
+                    const id = [a.edge, adjEdge].sort().join('');
+                    if (seen.has(`${g.sector}:${id}`)) continue;
+                    seen.add(`${g.sector}:${id}`);
+                    const other = g.aprons.find((x) => x.edge === adjEdge)!;
+                    // the lanes cross: columns from the col-edge lane, rows from the row-edge lane
+                    const colLane = d.axis === 'col' ? a : other, rowLane = d.axis === 'col' ? other : a;
+                    out.push({
+                        sector: g.sector, kind: 'corner',
+                        rect: { r0: rowLane.road.r0, r1: rowLane.road.r1, c0: colLane.road.c0, c1: colLane.road.c1 },
+                    });
+                } else {
+                    // Concave: this road ends one lane short of the far side of the gap, where it meets the road
+                    // of the neighbour's neighbour. The junction square is this lane crossed with that one.
+                    const lo = which === 'start' ? GRID_MIN - SECTOR_GAP_TILES + ROAD_NEAR : GRID_MAX + SECTOR_GAP_TILES - ROAD_FAR;
+                    out.push({
+                        sector: g.sector, kind: 'junction',
+                        rect: d.axis === 'col'
+                            ? { r0: lo, r1: lo + lane, c0: a.road.c0, c1: a.road.c1 }
+                            : { r0: a.road.r0, r1: a.road.r1, c0: lo, c1: lo + lane },
+                    });
+                }
+            }
+        }
+    }
+    return out;
+}
+
+/** Where a building's spur meets its door: this far in front of the anchor, on the +row (south-west) side the sprites face. */
+export const DOOR_OFFSET = 0.3;
+export const BUILDING_SPUR_HALF = 0.2;
+/** A door that faces away from the road is reached down the side of the building (to its +col side). */
+export const BUILDING_SIDE_LEG = 0.9;
+
+function buildingSpurPieces(
+    ground: readonly SectorGround[], slots: Readonly<Record<string, TilePoint>>, sector: number,
+): RoadPiece[] {
+    const g = ground.find((x) => x.sector === sector);
+    if (!g) return [];
+    const out: RoadPiece[] = [];
+    const h = BUILDING_SPUR_HALF;
+    for (const [name, s] of Object.entries(slots)) {
+        // the nearest road: of the aprons whose lawn holds the slot, the one with the closest lane
+        let best: Apron | null = null, bestDist = Infinity;
+        for (const a of g.aprons) {
+            if (!rectContains(a.lawn, s)) continue;
+            // the spur leaves the road at a right angle, so the slot must lie within the road's own length
+            const along = EDGE_DEFS[a.edge].axis === 'col' ? s.row : s.col;
+            const [lo, hi] = EDGE_DEFS[a.edge].axis === 'col' ? [a.road.r0, a.road.r1] : [a.road.c0, a.road.c1];
+            if (along < lo || along > hi) continue;
+            const dist = Math.abs((EDGE_DEFS[a.edge].axis === 'col' ? s.col : s.row) - laneMid(a));
+            if (dist < bestDist) { best = a; bestDist = dist; }
+        }
+        if (!best) continue;
+        const lane = laneMid(best);
+        const doorRow = s.row + DOOR_OFFSET;
+        if (EDGE_DEFS[best.edge].axis === 'col') {
+            // the road runs along the rows: one short straight spur across the lawn to the door
+            const c0 = Math.min(s.col - h, lane), c1 = Math.max(s.col + h, lane);
+            out.push({ kind: 'building', sector, building: name, axis: 'col',
+                rect: { r0: doorRow - h, r1: doorRow + h, c0, c1 }, line: { across: doorRow, from: c0, to: c1 } });
+        } else {
+            // the road runs along the cols and the door faces away from it: down the side of the building, then in
+            const leg = s.col + BUILDING_SIDE_LEG;
+            const r0 = Math.min(lane, doorRow + h), r1 = Math.max(lane, doorRow + h);
+            out.push({ kind: 'building', sector, building: name, axis: 'row',
+                rect: { r0, r1, c0: leg - h, c1: leg + h }, line: { across: leg, from: r0, to: r1 } });
+            out.push({ kind: 'building', sector, building: name, axis: 'col',
+                rect: { r0: doorRow - h, r1: doorRow + h, c0: s.col - h, c1: leg + h },
+                line: { across: doorRow, from: s.col - h, to: leg } });
+        }
+    }
+    return out;
+}
+
+/**
+ * Every piece of the road network: the straight roads, the squares where they turn, and, for the slots passed
+ * in (the caller restricts them to OWNED buildings), the spurs to the doors.
+ */
+export function roadPieces(
+    ground: readonly SectorGround[],
+    ownedSlots: Readonly<Record<string, TilePoint>> = {},
+    slotSector = 0,
+): RoadPiece[] {
+    const pieces: RoadPiece[] = [];
+    const mid = (ROAD_NEAR + ROAD_FAR) / 2;
+    for (const g of ground) {
+        for (const a of g.aprons) {
+            const d = EDGE_DEFS[a.edge];
+            // The centre line and ruts turn with the road: they stop at the lane centre of a turn instead of
+            // running out to the kerb, and run through at collinear and concave ends.
+            const from = a.ends.start === 'corner' ? GRID_MIN - mid : d.axis === 'col' ? a.road.r0 : a.road.c0;
+            const to = a.ends.end === 'corner' ? GRID_MAX + mid : d.axis === 'col' ? a.road.r1 : a.road.c1;
+            pieces.push({ kind: 'road', sector: g.sector, rect: a.road, axis: d.axis === 'col' ? 'row' : 'col',
+                line: { across: laneMid(a), from, to } });
+        }
+    }
+    pieces.push(...turnPieces(ground));
+    pieces.push(...buildingSpurPieces(ground, ownedSlots, slotSector));
+    return pieces;
+}
+
+/** A piece's rect in the frame of sector 0 (the frame connectivity is judged in). */
+export function absoluteRect(p: { sector: number; rect: TileRect }, cells: readonly SectorCellLike[]): TileRect {
+    const o = sectorOffsetTiles(cells[p.sector]);
+    return { r0: p.rect.r0 + o.row, r1: p.rect.r1 + o.row, c0: p.rect.c0 + o.col, c1: p.rect.c1 + o.col };
+}

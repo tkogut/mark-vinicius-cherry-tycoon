@@ -50,10 +50,11 @@ export const BUILDING_SLOT_TILES: Record<BuildingSlotKey, { row: number; col: nu
     // North-west edge (col -1.5): the two big stores, slots 1 and 2, 2.5 tiles apart.
     warehouse: { row: 0.5, col: -1.5 },
     coldStorage: { row: 3, col: -1.5 },
-    // South-west edge (row 8, 3.5 tiles beyond the planted grid): slots 3 and 4, 3.5 tiles apart,
-    // so the four buildings are spread over two edges and no longer touch (the owner's request).
+    // South-west edge: slots 3 and 4 (row 8 col -0.5, and row 9 col 4: the owner asked for one of the two to
+    // move "one tile down toward the south"; Social Facilities moved +1 row +1 col, UX-16 feedback), so the four
+    // buildings are spread over two edges and no longer touch (the owner's request).
     processingPlant: { row: 8, col: -0.5 },
-    socialFacilities: { row: 8, col: 3 },
+    socialFacilities: { row: 9, col: 4 },
 };
 
 /** Sprite width as a multiple of the tile width, so the footprint follows the tile geometry. */
