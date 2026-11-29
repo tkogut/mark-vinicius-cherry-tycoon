@@ -14,6 +14,7 @@ import { Sprout, AlertCircle, AlertTriangle } from 'lucide-react';
 import { useToast } from "@/components/ui/use-toast";
 import { useStability } from '@/hooks/useFarm';
 import { cn } from '@/lib/utils';
+import { TREE_PLANTING_COST } from '@/lib/gameLogic';
 
 interface PlantingModalProps {
     isOpen: boolean;
@@ -117,13 +118,13 @@ export const PlantingModal: React.FC<PlantingModalProps> = ({
                                 <span className="text-xs text-slate-500 uppercase font-bold tracking-wider text-[10px]">Total Cost</span>
                                 <span className={cn(
                                     "font-mono font-bold",
-                                    parseInt(amount) * 50 > Number(userCash) ? 'text-rose-500' : 'text-amber-400'
+                                    parseInt(amount) * TREE_PLANTING_COST > Number(userCash) ? 'text-rose-500' : 'text-amber-400'
                                 )}>
-                                    {(parseInt(amount) * 50).toLocaleString()} PLN
+                                    {(parseInt(amount) * TREE_PLANTING_COST).toLocaleString()} PLN
                                 </span>
                             </div>
 
-                            {(Number(userCash) - (parseInt(amount) * 50) < estimatedSurvivalCost) && Number(userCash) >= (parseInt(amount) * 50) && (
+                            {(Number(userCash) - (parseInt(amount) * TREE_PLANTING_COST) < estimatedSurvivalCost) && Number(userCash) >= (parseInt(amount) * TREE_PLANTING_COST) && (
                                 <div className="flex items-start gap-2 p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg">
                                     <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
                                     <div className="text-[10px] text-amber-200 leading-normal">

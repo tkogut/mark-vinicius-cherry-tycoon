@@ -36,6 +36,8 @@ export const getAgeModifier = (treeAge: bigint): number => {
 // tracked in cohorts (year planted, count) next to the parcel's legacy trees; yield will use
 // mature-equivalent trees per hectare (MEq) and this density factor.
 // ---------------------------------------------------------------------------
+/** PLN per tree planted (`plantTrees` in main.mo). Plan 004: 150, up from 50, which made a tree practically free. */
+export const TREE_PLANTING_COST = 150;
 export const TREE_REFERENCE_DENSITY = 100; // trees per hectare that set the base yield
 export const TREE_MAX_DENSITY = 400; // trees per hectare, the planting cap
 export const TREE_ABOVE_REFERENCE_DIVISOR = 600; // (400 - 100) / 600 = +0.5 at the cap
@@ -569,7 +571,11 @@ export const calculateYieldBreakdown = (
     infrastructure: Infrastructure[] = [],
     weather: any = null,
     labor: any = null,
-    fertilizerTypeMod: number = 1.0
+    fertilizerTypeMod: number = 1.0,
+    // Plan 004 PR1: the parcel's tree cohorts (year planted, count) and the farm's season number,
+    // for the cohort ages. Omitted: every planted tree is a legacy tree aged by `parcel.treeAge`.
+    cohorts: ReadonlyArray<readonly [number, number]> = [],
+    seasonNumber: number = 0
 ): YieldBreakdown & { adjustedYield: number; weatherMod: number; laborMod: number } => {
     const baseYield = 25.0; // tons/ha
     const soilMod = getSoilModifier(parcel.soilType);
@@ -578,7 +584,13 @@ export const calculateYieldBreakdown = (
     const infraMod = getInfraModifier(infrastructure);
     const waterMod = getWaterModifier(parcel.waterLevel);
     const organicMod = getOrganicModifier(parcel.isOrganic);
-    const ageMod = getAgeModifier(parcel.treeAge);
+    // Plan 004 PR1 (GEO-05 / GEO-07): the parcel-level age term is replaced, in the same position,
+    // by the density factor of the mature-equivalent trees per hectare. `ageMod` keeps its name for
+    // the UI; it now carries that factor (0 when no tree bears yet, 1.0 at 100/ha, 1.5 at 400/ha).
+    const cohortTrees = cohorts.reduce((sum, [, count]) => sum + count, 0);
+    const legacyTrees = Math.max(0, Number(parcel.plantedTrees) - cohortTrees);
+    const meq = matureEquivalentTrees(legacyTrees, Number(parcel.treeAge), cohorts, seasonNumber);
+    const ageMod = meq <= 0 || Number(parcel.size) <= 0 ? 0 : treeDensityFactor(meq / Number(parcel.size));
     const countyMod = getCountyModifier(parcel.region.county);
 
     // fertilizerTypeMod appended at the end of the chain, after countyMod —

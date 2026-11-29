@@ -15,6 +15,7 @@ import {
     marketScaleFor,
     calculateRetailPrice,
     organicSaleKg,
+    TREE_PLANTING_COST,
     calculateWholesalePrice,
     calculateAverageQualityScore,
     getSeasonSaleMultiplier,
@@ -166,7 +167,7 @@ export function useGuestFarm() {
         mutateLocal(f => {
             const pIdx = f.parcels.findIndex(p => p.id === parcelId);
             if (pIdx >= 0) {
-                const cost = BigInt(amount * 50);
+                const cost = BigInt(amount * TREE_PLANTING_COST);
                 if (f.cash >= cost) {
                     f.parcels[pIdx].plantedTrees += BigInt(amount);
                     f.cash -= cost;

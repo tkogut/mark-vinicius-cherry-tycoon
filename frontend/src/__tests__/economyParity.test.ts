@@ -50,6 +50,7 @@ import {
     matureEquivalentTrees,
     treeDensityFactor,
     TREE_REFERENCE_DENSITY,
+    TREE_PLANTING_COST,
     TREE_MAX_DENSITY,
     TREE_ABOVE_REFERENCE_DIVISOR,
     organicSaleKg,
@@ -187,27 +188,34 @@ function refCountyModifier(county: string): number {
 }
 
 /**
- * Transcription of `calculateYieldPotential`, returning kg (or null for dead
- * trees). Multiplication ORDER is preserved exactly as Motoko writes it,
- * because f64 multiplication is not associative — reordering can shift the
- * last bits and flip the integer truncation below.
+ * Transcription of `calculateYieldFromTrees` (plan 004 PR1; the old parcel-age
+ * `calculateYieldPotential` stays in Motoko for Track B), returning kg, or null
+ * when no tree bears (all too young, or dead). Multiplication ORDER is preserved
+ * exactly as Motoko writes it, because f64 multiplication is not associative:
  *
  *   let totalYield = baseYield * soilMod * phMod * fertilityMod * infraMod
- *                    * waterMod * organicMod * ageModifier * countyMod
+ *                    * waterMod * organicMod * densityMod * countyMod
  *                    * fertilizerTypeMod;
  *   let yieldPerHa = totalYield * parcel.size;
  *   ?Int.abs(Float.toInt(yieldPerHa * 1000.0))
  *
- * `fertilizerTypeMod` is omitted below (implicitly 1.0, the caller-supplied
- * baseline used by every PARITY_CASES fixture) — it is pinned separately, in
- * combination with a non-neutral value, by the ECON-01 block further down.
+ * `densityMod` = D(mature-equivalent trees / size): 1.0 at 100 trees/ha, 1.5 at
+ * 400/ha. `fertilizerTypeMod` is omitted (implicitly 1.0), pinned separately by
+ * the ECON-01 block further down.
  */
 export function motokoReferenceYield(
     parcel: CherryParcel,
-    infrastructure: Infrastructure[]
+    infrastructure: Infrastructure[],
+    cohorts: Array<[number, number]> = [],
+    seasonNumber = 0,
 ): number | null {
-    const ageModifier = refTreeAgeModifier(parcel.treeAge);
-    if (ageModifier === null) return null; // Motoko: `case null { return null }`
+    const cohortTrees = cohorts.reduce((s, [, c]) => s + c, 0);
+    const legacy = Math.max(0, Number(parcel.plantedTrees) - cohortTrees);
+    const meq = legacy * (refTreeAgeModifier(parcel.treeAge) ?? 0) +
+        cohorts.reduce((s, [y, c]) => s + c * (refTreeAgeModifier(BigInt(Math.max(0, Math.floor(seasonNumber / 4) - y))) ?? 0), 0);
+    if (meq <= 0 || parcel.size <= 0) return null; // Motoko: `return null`
+    const d = meq / parcel.size;
+    const densityMod = d <= 100 ? d / 100 : 1.0 + (Math.min(d, 400) - 100) / 600;
 
     const baseYield = 25.0; // tons/ha, hardcoded in game_logic.mo
     const soilMod = refSoilModifier(parcel.soilType);
@@ -219,7 +227,7 @@ export function motokoReferenceYield(
     const countyMod = refCountyModifier(parcel.region.county);
 
     const totalYield =
-        baseYield * soilMod * phMod * fertilityMod * infraMod * waterMod * organicMod * ageModifier * countyMod;
+        baseYield * soilMod * phMod * fertilityMod * infraMod * waterMod * organicMod * densityMod * countyMod;
     const yieldPerHa = totalYield * parcel.size;
 
     // Float.toInt truncates toward zero; Int.abs then makes it a Nat.
@@ -1532,5 +1540,48 @@ describe('economy parity: orchard maturation functions (plan 004, GEO-05 / GEO-0
             '1.0 + (capped - TREE_REFERENCE_DENSITY) / TREE_ABOVE_REFERENCE_DIVISOR',
             'let year = seasonNumber / 4;',
         ]) expect(mo, `game_logic.mo should contain: ${needle}`).toContain(needle);
+    });
+});
+
+describe('economy parity: yield from the trees on the parcel (plan 004 PR1, replica-observed)', () => {
+    // Observed on a live local replica on 2026-11-29 (AgentTest farm, Sunny + mitigated weather, Standard
+    // labour): the starter parcel (0.5 ha, 50 trees of age 5, fertility 0.7, county Opole) with +150 trees
+    // planted in the first Spring. Year 0 water level 0.5 (water modifier 1.0); in the later years the
+    // parcel was never watered and was below 0.3 (water modifier 0.7). Harvest, kg:
+    //   year 0 9,450   year 1 7,706   year 2 8,797   year 3 9,922 (and 9,922 afterwards, D capped at 1.5)
+    const starter = (waterLevel: number) => ({
+        id: 'parcel_starter_orch', pH: 6.5, soilType: { SandyClay: null }, fertility: 0.7, waterLevel, size: 0.5,
+        plantedTrees: 200n, treeAge: 5n, isOrganic: false, organicCertified: false, organicConversionSeason: 0n,
+        region: { county: 'Opole', laborCostMultiplier: 1, marketSize: 0.8, province: { Opolskie: null }, commune: 'x', communeType: { Mixed: null }, population: 1n },
+    }) as never;
+    const cohorts: Array<[number, number]> = [[0, 150]];
+
+    it('the TS mirror reproduces the canister harvests with +150 infill trees, year by year', () => {
+        const observed: Array<[number, number, number]> = [[2, 0.5, 9450], [6, 0.2, 7706], [10, 0.2, 8797], [14, 0.2, 9922]];
+        for (const [sn, water, kg] of observed) {
+            const mirror = calculateYieldBreakdown(starter(water), [], null, null, 1.0, cohorts, sn).parcelYield;
+            expect(Math.trunc(mirror), `season ${sn}`).toBe(kg);
+            expect(motokoReferenceYield(starter(water), [], cohorts, sn), `season ${sn} (transcription)`).toBe(kg);
+        }
+    });
+
+    it('the starter alone is unchanged at 9,450 kg, and a cohort planted this year adds nothing yet', () => {
+        const alone = { ...(starter(0.5) as object), plantedTrees: 50n } as never;
+        expect(Math.trunc(calculateYieldBreakdown(alone, []).parcelYield)).toBe(9450);
+        expect(Math.trunc(calculateYieldBreakdown(starter(0.5), [], null, null, 1.0, cohorts, 2).parcelYield)).toBe(9450);
+    });
+
+    it('a parcel with no bearing tree yields 0 (the canister rejects that harvest)', () => {
+        const young = { ...(starter(0.5) as object), plantedTrees: 100n, treeAge: 0n } as never;
+        expect(calculateYieldBreakdown(young, [], null, null, 1.0, [[0, 100]], 2).parcelYield).toBe(0);
+        expect(motokoReferenceYield(young, [], [[0, 100]], 2)).toBeNull();
+    });
+
+    it('planting costs 150 PLN a tree, in step with main.mo', () => {
+        expect(TREE_PLANTING_COST).toBe(150);
+        const main = readFileSync(resolve(REPO_ROOT, 'backend/main.mo'), 'utf8');
+        expect(main).toContain(`let costPerTree = ${TREE_PLANTING_COST}; // PLN`);
+        expect(main).toContain('GameLogic.calculateYieldFromTrees(');
+        expect(main).toContain('_addCohort(parcelId, farm.seasonNumber / 4, quantity)');
     });
 });
