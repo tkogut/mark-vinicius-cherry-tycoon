@@ -1585,3 +1585,23 @@ describe('economy parity: yield from the trees on the parcel (plan 004 PR1, repl
         expect(main).toContain('_addCohort(parcelId, farm.seasonNumber / 4, quantity)');
     });
 });
+
+describe('ECON-17: the upfront hiring fee is a booked cost', () => {
+    // Replica (2026-11-29): after a year with a Standard contract, cash = 50,000 + revenue - reported
+    // costs held to the PLN (69,104 = 50,000 + 37,858 - 18,754); with the fee left out of the totals it
+    // was off by exactly 1,500 PLN. The canister is the authority; this keeps the booking from being dropped.
+    const src = readFileSync(resolve(REPO_ROOT, 'backend/main.mo'), 'utf8');
+    const hire = src.slice(src.indexOf('func hireLabor'), src.indexOf('// Phase 5.7: Bulk Supply Purchase'));
+
+    it('books the fee as labour cost in the season report and in the lifetime total', () => {
+        expect(hire).toContain('laborCosts = r.laborCosts + upfrontCost;');
+        expect(hire).toContain('totalCosts = r.totalCosts + upfrontCost;');
+        expect(hire).toContain('netProfit = r.netProfit - (upfrontCost : Int);');
+        expect(hire).toContain('totalCosts = farm.statistics.totalCosts + upfrontCost;');
+        expect(hire).toContain('seasonalReports = updatedStats.seasonalReports;');
+    });
+
+    it('still takes the fee from cash exactly once', () => {
+        expect((hire.match(/cash = Int\.abs\(\(farm\.cash : Int\) - \(upfrontCost : Int\)\);/g) ?? []).length).toBe(1);
+    });
+});
