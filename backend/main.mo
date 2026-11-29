@@ -528,6 +528,56 @@ actor CherryTycoon {
     }
   };
 
+  // ECON-25: storage capacity in kg, mirrored by `maxStorageCapacity` in gameLogic.ts: 10,000 kg
+  // plus 10,000 per Warehouse level.
+  private func _storageCapacityKg(farm: PlayerFarm) : Nat {
+    var level : Nat = 0;
+    for (infra in farm.infrastructure.vals()) {
+      if (infra.infraType == #Warehouse and infra.level > level) { level := infra.level };
+    };
+    (level + 1) * 10_000
+  };
+
+  // ECON-25: what pressing Harvest on a parcel would do now, so the UI can warn before cherries are
+  // lost to a full storage. `yieldKg` is what the trees produce (weather and labour applied),
+  // `lostKg` the part that does not fit. Fails like harvestCherries when nothing can be harvested.
+  public shared query({ caller }) func previewHarvest(parcelId: Text) : async GameResult<Types.HarvestPreview, GameError> {
+    switch (playerFarms.get(caller)) {
+      case null { #Err(#NotFound("Player not found")) };
+      case (?farm) {
+        switch (Array.find<CherryParcel>(farm.parcels, func(p) { p.id == parcelId })) {
+          case null { #Err(#NotFound("Parcel not found")) };
+          case (?parcel) {
+            let fertilizerTypeMod = switch (_parcelFertilizerType(parcel.id)) {
+              case null { 1.0 };
+              case (?ft) { GameLogic.getFertilizerTypeModifier(ft) };
+            };
+            switch (GameLogic.calculateYieldFromTrees(parcel, farm.infrastructure, fertilizerTypeMod, _parcelCohorts(parcel.id), farm.seasonNumber)) {
+              case null { #Err(#InvalidOperation("No bearing trees: young trees bear from next season, or the trees have died (over 40 years).")) };
+              case (?base) {
+                let weatherAdjusted = switch (farm.weather) {
+                  case (null) { base };
+                  case (?w) { GameLogic.applyWeatherImpact(base, w.weather, w.severity, w.mitigated) };
+                };
+                let produced = HiringLogic.applyHarvestLaborMultiplier(weatherAdjusted, farm.hiredLabor);
+                let stored = farm.inventory.cherries + farm.inventory.organicCherries;
+                let capacity = _storageCapacityKg(farm);
+                let free : Nat = if (capacity > stored) { capacity - stored } else { 0 };
+                #Ok({
+                  yieldKg = produced;
+                  storedKg = stored;
+                  capacityKg = capacity;
+                  freeKg = free;
+                  lostKg = if (produced > free) { produced - free } else { 0 };
+                })
+              };
+            }
+          };
+        }
+      };
+    }
+  };
+
   // Plan 004 PR1: a parcel's trees by age (legacy trees plus cohorts), for the parcel card.
   public shared query({ caller }) func getParcelCohorts(parcelId: Text) : async GameResult<Types.ParcelCohorts, GameError> {
     switch (playerFarms.get(caller)) {
@@ -810,7 +860,18 @@ actor CherryTycoon {
             };
 
             // Phase 5.7: Apply Labor Yield Multiplier (Int math to avoid Float module errors)
-            let harvestedAmount : Nat = HiringLogic.applyHarvestLaborMultiplier(weatherAdjustedAmount, farm.hiredLabor);
+            let producedAmount : Nat = HiringLogic.applyHarvestLaborMultiplier(weatherAdjustedAmount, farm.hiredLabor);
+
+            // ECON-25: only what fits in the storage is picked; the surplus stays on the tree and is
+            // lost. A player makes room by selling first (selling is allowed in Growth and Harvest) or
+            // by enlarging the warehouse. A full storage rejects the harvest with no state change.
+            let storedKg = farm.inventory.cherries + farm.inventory.organicCherries;
+            let capacityKg = _storageCapacityKg(farm);
+            let freeKg : Nat = if (capacityKg > storedKg) { capacityKg - storedKg } else { 0 };
+            if (freeKg == 0) {
+              return #Err(#InvalidOperation("Storage is full (" # Nat.toText(storedKg) # " of " # Nat.toText(capacityKg) # " kg). Sell cherries or enlarge the warehouse before harvesting."));
+            };
+            let harvestedAmount : Nat = if (producedAmount > freeKg) { freeKg } else { producedAmount };
 
             // Update parcel
             let updatedParcels = Array.tabulate<CherryParcel>(
@@ -886,7 +947,8 @@ actor CherryTycoon {
 
             playerFarms.put(caller, updatedFarm);
             // ECON-21 PR2: this harvest sets the player's market scale K (only harvested kg count)
-            recordHarvest(caller, farm.seasonNumber, harvestedAmount);
+            // (the market scale follows what the farm produced, not what the storage could take)
+            recordHarvest(caller, farm.seasonNumber, producedAmount);
             #Ok(harvestedAmount)
           };
         };

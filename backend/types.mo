@@ -450,6 +450,14 @@ module {
     organicKg: Nat; // kg of this sale paid the organic premium (retail only, organic stock first)
     hasProcessingFacility: Bool;
   };
+  // ECON-25: what a harvest would do to the storage; see previewHarvest in main.mo.
+  public type HarvestPreview = {
+    yieldKg: Nat;     // what the trees produce now, weather and labour applied
+    storedKg: Nat;    // cherries in storage (conventional + organic)
+    capacityKg: Nat;  // storage capacity
+    freeKg: Nat;      // room left
+    lostKg: Nat;      // the part of the harvest that does not fit and would be lost
+  };
   // Plan 004 PR1: a parcel's trees by age, for the parcel card and the planting modal.
   public type TreeCohort = { yearPlanted: Nat; count: Nat; age: Nat };
   public type ParcelCohorts = {

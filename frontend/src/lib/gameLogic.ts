@@ -691,6 +691,18 @@ export const applySpoilage = (kg: bigint, percent: number): bigint => {
 export const maxStorageCapacity = (warehouseLevel: number): number => (warehouseLevel + 1) * 10000;
 
 /**
+ * ECON-25: what a harvest does to the storage. Mirrors `harvestCherries` in main.mo: only what fits
+ * is picked (`taken`), the rest stays on the tree and is lost (`lost`); no free room at all means the
+ * canister rejects the harvest (`rejected`).
+ */
+export const harvestOutcome = (producedKg: number, storedKg: number, capacityKg: number): { taken: number; lost: number; free: number; rejected: boolean } => {
+    const free = Math.max(0, capacityKg - storedKg);
+    if (free === 0) return { taken: 0, lost: producedKg, free, rejected: true };
+    const taken = Math.min(producedKg, free);
+    return { taken, lost: producedKg - taken, free, rejected: false };
+};
+
+/**
  * Parcels that would still yield cherries but were not harvested this season. Used by the
  * Next Phase warning: a harvest can only be collected in the Harvest phase, so leaving it
  * with a non-zero count loses that harvest. A parcel with no trees, one already harvested
