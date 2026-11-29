@@ -209,12 +209,14 @@ module {
     basePrice: Nat,
     marketSize: Float,
     quality: Nat,
-    isOrganic: Bool,
+    organicShare: Float, // ECON-22: share of the sold kg that is certified organic stock, 0.0 to 1.0
     saturationMultiplier: Float, // New: 0.5 (saturated) to 1.0 (empty)
     seasonMultiplier: Float // ECON-02: position in the product is numerically irrelevant (D-04) — appended last
   ) : Float {
     let qualityBonus = 1.0 + (Float.fromInt(quality) / 100.0 * 0.3); // up to +30%
-    let organicPremium = if (isOrganic) { 1.4 } else { 1.0 }; // +40% for organic
+    // +40% on the organic kg only. It used to be all-or-nothing on "any parcel certified", so
+    // conventional kg were paid the premium too (ECON-22).
+    let organicPremium = 1.0 + 0.4 * organicShare;
 
     let finalPrice = Float.fromInt(basePrice) * marketSize * qualityBonus * organicPremium * saturationMultiplier * seasonMultiplier;
     finalPrice

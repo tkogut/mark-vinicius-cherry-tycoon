@@ -508,6 +508,7 @@ export const idlFactory = ({ IDL }) => {
   const SaleQuote = IDL.Record({
     'saleType' : IDL.Text,
     'hasProcessingFacility' : IDL.Bool,
+    'organicKg' : IDL.Nat,
     'revenue' : IDL.Nat,
     'seasonDemandKg' : IDL.Nat,
     'seasonMultiplier' : IDL.Float64,

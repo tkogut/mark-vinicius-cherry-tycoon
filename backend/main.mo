@@ -1160,7 +1160,7 @@ actor CherryTycoon {
             };
 
             playerFarms.put(caller, updatedFarm);
-            #Ok("Organic conversion started successfully (Certification takes 2 seasons)")
+            #Ok("Organic conversion started successfully (Certification takes 2 years: the third harvest is the first organic one)")
           };
         };
       };
@@ -1434,12 +1434,14 @@ actor CherryTycoon {
         // marketMult in [0.5, 1.2]: floor per SECURITY_DIRECTIVE_V1 s2.5, ceiling so scarcity is paid.
         let marketMult = CompetitorLogic.integratedMarketMultiplier(soldBefore, quantity, aiSupplyKg, baselineKg, seasonDemand);
 
-        // Check for organic certification (per GDD: if any harvested parcel was organic, or based on inventory)
-        // For simplicity, we check if the player has any organic-certified parcels
-        var hasOrganicCertified = false;
-        for (p in farm.parcels.vals()) {
-           if (p.organicCertified) { hasOrganicCertified := true };
-        };
+        // ECON-22: the organic premium is paid on organic stock only. Retail sells organic kg
+        // first (they carry the premium); wholesale has no premium, so it sells conventional
+        // kg first and keeps the organic stock for retail.
+        let organicKg : Nat = if (saleType == "retail") {
+          if (farm.inventory.organicCherries < quantity) farm.inventory.organicCherries else quantity
+        } else { 0 };
+        let organicShare : Float = if (quantity > 0) { Float.fromInt(organicKg) / Float.fromInt(quantity) } else { 0.0 };
+        let hasOrganicCertified = organicKg > 0;
 
         // Calculate price based on sale type, saturation, and AI market competition
         // ECON-13: one quality measure for both channels. Wholesale used to be priced as if
@@ -1462,7 +1464,7 @@ actor CherryTycoon {
             baseRetailPrice,
             if (farm.parcels.size() > 0) farm.parcels[0].region.marketSize else 0.8,
             avgQuality,
-            hasOrganicCertified,
+            organicShare,
             saturationMult,
             GameLogic.getSeasonSaleMultiplier(farm.currentSeason)
           );
@@ -1515,6 +1517,7 @@ actor CherryTycoon {
             marketScaleKg = marketK;
             averageQuality = avgQuality;
             hasOrganicCertified = hasOrganicCertified;
+            organicKg = organicKg;
             hasProcessingFacility = hasProcessingOut;
           };
         }
@@ -1561,7 +1564,6 @@ actor CherryTycoon {
         let soldBefore = soldThisSeasonFor(caller, farm.seasonNumber);
         let sq = computeSaleQuote(farm, quantity, saleType, soldBefore, marketScaleFor(caller));
         let regionKey = sq.regionKey;
-        let hasOrganicCertified = sq.quote.hasOrganicCertified;
         let revenue = sq.quote.revenue;
 
         // Update Market Saturation (add quantity sold to decayed volume)
@@ -1574,25 +1576,18 @@ actor CherryTycoon {
         var newOrganic = farm.inventory.organicCherries;
         var newRegular = farm.inventory.cherries;
 
-        // Prioritize organic if selling as organic, otherwise prioritize regular
-        if (hasOrganicCertified) {
-           if (newOrganic >= remainingToDeduct) {
-              newOrganic := Int.abs((newOrganic : Int) - (remainingToDeduct : Int));
-              remainingToDeduct := 0;
-           } else {
-              remainingToDeduct := Int.abs((remainingToDeduct : Int) - (newOrganic : Int));
-              newOrganic := 0;
-              newRegular := Int.abs((newRegular : Int) - (remainingToDeduct : Int));
-           };
+        // ECON-22: take the organic kg that carried the premium first, then conventional kg; a
+        // wholesale sale that outruns the conventional stock falls through to organic stock.
+        let organicKgSold = sq.quote.organicKg;
+        newOrganic := Int.abs((newOrganic : Int) - (organicKgSold : Int));
+        remainingToDeduct := Int.abs((remainingToDeduct : Int) - (organicKgSold : Int));
+        if (newRegular >= remainingToDeduct) {
+          newRegular := Int.abs((newRegular : Int) - (remainingToDeduct : Int));
+          remainingToDeduct := 0;
         } else {
-           if (newRegular >= remainingToDeduct) {
-              newRegular := Int.abs((newRegular : Int) - (remainingToDeduct : Int));
-              remainingToDeduct := 0;
-           } else {
-              remainingToDeduct := Int.abs((remainingToDeduct : Int) - (newRegular : Int));
-              newRegular := 0;
-              newOrganic := Int.abs((newOrganic : Int) - (remainingToDeduct : Int));
-           };
+          remainingToDeduct := Int.abs((remainingToDeduct : Int) - (newRegular : Int));
+          newRegular := 0;
+          newOrganic := Int.abs((newOrganic : Int) - (remainingToDeduct : Int));
         };
 
         let updatedInventory = {
@@ -1681,9 +1676,11 @@ actor CherryTycoon {
       func(i: Nat) : CherryParcel {
         let p = farm.parcels[i];
         
-        // Check if certification is complete (2 seasons)
+        // Certification is complete two years (8 seasons) after the application, so the third
+        // harvest is the first organic one. Checked at each season change with the season number
+        // before it increments: a conversion in season N flips at the end of Winter N + 7.
         let isCertifiedNow = if (p.isOrganic and not p.organicCertified) {
-          if (farm.seasonNumber >= p.organicConversionSeason + 1) { true }
+          if (farm.seasonNumber >= p.organicConversionSeason + 7) { true }
           else { false };
         } else { p.organicCertified };
 

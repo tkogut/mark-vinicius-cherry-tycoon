@@ -371,6 +371,7 @@ export interface Region {
 export interface SaleQuote {
   'saleType' : string,
   'hasProcessingFacility' : boolean,
+  'organicKg' : bigint,
   'revenue' : bigint,
   'seasonDemandKg' : bigint,
   'seasonMultiplier' : number,

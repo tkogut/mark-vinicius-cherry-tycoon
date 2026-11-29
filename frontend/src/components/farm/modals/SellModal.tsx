@@ -11,7 +11,7 @@ import { Coins, TrendingUp, Truck, Store, MapPin, Calendar, Users, AlertTriangle
 import { useMarketPrices } from '@/hooks/useMarketPrices';
 import { useFarm } from '@/hooks/useFarm';
 import { useSaleQuote } from '@/hooks/useSaleQuote';
-import { getSeasonSaleMultiplier, calculateWholesalePrice, calculateAverageQualityScore, marketMultiplierFor, marketAISupplyBreakdown, marketBaselineKg, marketDemandKg, MARKET_K_INIT } from '@/lib/gameLogic';
+import { getSeasonSaleMultiplier, calculateWholesalePrice, calculateAverageQualityScore, marketMultiplierFor, organicSaleKg, marketAISupplyBreakdown, marketBaselineKg, marketDemandKg, MARKET_K_INIT } from '@/lib/gameLogic';
 import { MarketBoard } from './MarketBoard';
 
 interface SellModalProps {
@@ -61,7 +61,6 @@ export const SellModal: React.FC<SellModalProps> = ({
         let population = 50000;
         let marketSize = 0.8;
         let avgQuality = 50;
-        let hasOrganicCertified = false;
 
         if (farm.parcels.length > 0) {
             const region = farm.parcels[0].region;
@@ -70,7 +69,6 @@ export const SellModal: React.FC<SellModalProps> = ({
             // ECON-13: the same quality measure the canister prices wholesale and retail on
             // (it used to average the parcels' stored `quality` field, a different number).
             avgQuality = calculateAverageQualityScore(farm.parcels, farm.infrastructure);
-            hasOrganicCertified = farm.parcels.some(p => p.organicCertified);
             try { population = Number(region.population); } catch (e) { population = 50000; }
         }
 
@@ -93,7 +91,8 @@ export const SellModal: React.FC<SellModalProps> = ({
         // Calculate exact price matching GameLogic.mo
         if (saleType === 'retail') {
             qualityBonus = 1.0 + (avgQuality / 100 * 0.3);
-            organicMod = hasOrganicCertified ? 1.4 : 1.0;
+            // ECON-22: the premium is paid on the organic kg of this sale only
+            organicMod = 1.0 + 0.4 * (amount > 0 ? organicSaleKg('retail', amount, Number(farm.inventory.organicCherries)) / amount : 0);
             finalUnitPrice = basePrice * marketSize * qualityBonus * organicMod * marketMult * seasonMod;
         } else {
             volumePenalty = amount > 10000 ? 1.05 : (amount > 5000 ? 1.02 : 1.0);
@@ -117,7 +116,6 @@ export const SellModal: React.FC<SellModalProps> = ({
             population,
             popMod: marketSize,
             volumePenalty,
-            hasOrganicCertified,
             organicMod,
             demandMultiplier: marketMult,
             finalUnitPrice: finalUnitPrice
@@ -137,6 +135,9 @@ export const SellModal: React.FC<SellModalProps> = ({
     const { data: quote } = useSaleQuote(amount, saleType, isOpen);
     const unitPrice = quote ? quote.pricePerKg : (pricingFactors?.finalUnitPrice ?? 0);
     const demandMultiplier = quote ? quote.marketMultiplier : pricingFactors?.demandMultiplier;
+    const organicFactor = quote
+        ? 1.0 + 0.4 * (amount > 0 ? Number(quote.organicKg) / amount : 0)
+        : (pricingFactors?.organicMod ?? 1.0);
     const estimatedTotal = quote ? Number(quote.revenue) : Math.floor(amount * unitPrice);
 
     // Market Board inputs (ECON-21 PR3): the canister's numbers when there is a quote, the mirror's otherwise.
@@ -306,13 +307,13 @@ export const SellModal: React.FC<SellModalProps> = ({
 
 
 
-                                        {pricingFactors.hasOrganicCertified && (
+                                        {organicFactor > 1 && (
                                             <div className="flex justify-between items-center py-1 border-b border-slate-800/50">
                                                 <span className="text-emerald-400 flex items-center gap-2">
                                                     <Leaf className="h-3 w-3" /> Organic Premium
                                                 </span>
                                                 <span className="font-mono text-emerald-400 font-bold">
-                                                    x{pricingFactors.organicMod.toFixed(1)}
+                                                    x{organicFactor.toFixed(2)}
                                                 </span>
                                             </div>
                                         )}

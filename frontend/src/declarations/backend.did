@@ -126,6 +126,7 @@ type SaleQuote =
    hasProcessingFacility: bool;
    marketMultiplier: float64;
    marketScaleKg: nat;
+   organicKg: nat;
    pricePerKg: float64;
    quantity: nat;
    revenue: nat;
