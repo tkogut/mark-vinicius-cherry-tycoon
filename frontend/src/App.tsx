@@ -1,4 +1,3 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { LayoutDashboard, Cherry, Settings, RefreshCcw, Menu, User, Users, Trophy, Coins, Zap, TrendingUp, Wrench} from "lucide-react"
 import React, { useState, useEffect, useRef, useCallback } from "react"
@@ -54,6 +53,7 @@ import { isActionAllowed, GameAction, SeasonPhase, PHASE_DESCRIPTIONS } from "@/
 import { cn } from "@/lib/utils"
 import { mapBackendWeather } from "@/utils/weatherUtils";
 import { buildLabel, buildDetail } from "@/lib/buildInfo"
+import type { OrchardBuildingsConfig } from "@/config/buildingSlots"
 
 
 function AppContent() {
@@ -182,6 +182,16 @@ function AppContent() {
         hasTractor: getInfraLevel('Tractor') > 0,
         hasSprayer: getInfraLevel('Sprayer') > 0,
         hasPruner: getInfraLevel('Pruner') > 0,
+    };
+
+    // UX-14: the four buildings the orchard draws on its north-east border, straight from
+    // ownership state. No phase gate (unlike machines): a bought building stays visible.
+    // The orchard keys each by type, so a level-up swaps its sprite rather than adding one.
+    const orchardBuildingsConfig: OrchardBuildingsConfig = {
+        warehouse: { owned: getInfraLevel('Warehouse') > 0, level: getInfraLevel('Warehouse') },
+        coldStorage: { owned: getInfraLevel('ColdStorage') > 0, level: getInfraLevel('ColdStorage') },
+        processingPlant: { owned: getInfraLevel('ProcessingFacility') > 0, level: getInfraLevel('ProcessingFacility') },
+        socialFacilities: { owned: getInfraLevel('SocialFacilities') > 0, level: getInfraLevel('SocialFacilities') },
     };
 
     // Helper to determine current phase
@@ -865,6 +875,7 @@ function AppContent() {
                                             hiredLabor={farm?.hiredLabor}
                                             onAction={handleParcelAction as any}
                                             automationConfig={orchardAutomationConfig}
+                                            buildingsConfig={orchardBuildingsConfig}
                                             totalCherries={stats.totalCherries}
                                             maxCapacity={maxCapacity}
                                             seasonNumber={stats.seasonNumber}
