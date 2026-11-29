@@ -5,7 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Trophy, Factory, Users, MapPin, Loader2 } from "lucide-react";
 import { useCompetitors } from "@/hooks/useFarm";
-import type { AICompetitor } from "@/declarations/backend.did";
+import type { AICompetitor, Season } from "@/declarations/backend.did";
+import { marketAISupplyBreakdown, MARKET_K_INIT } from "@/lib/gameLogic";
 
 
 interface Competitor {
@@ -28,9 +29,14 @@ interface CompetitorsPanelProps {
     playerCash: bigint;
     playerReputation?: bigint;
     playerName?: string;
+    /** ECON-21: the farm's season, season number and market scale, so each AI's announced
+     *  kg for THIS season can be shown next to its (much larger) capacity. */
+    season?: Season;
+    seasonNumber?: number;
+    marketScaleKg?: number;
 }
 
-export const CompetitorsPanel: React.FC<CompetitorsPanelProps> = ({ playerCash, playerReputation = 0n, playerName = "You" }) => {
+export const CompetitorsPanel: React.FC<CompetitorsPanelProps> = ({ playerCash, playerReputation = 0n, playerName = "You", season, seasonNumber, marketScaleKg }) => {
     const { data: rawCompetitors, isLoading } = useCompetitors();
 
     const aiCapacities: number[] = (rawCompetitors || []).map((comp: AICompetitor) => Number(comp.productionCapacity));
@@ -68,6 +74,18 @@ export const CompetitorsPanel: React.FC<CompetitorsPanelProps> = ({ playerCash, 
     // player (playerReputation) — since the player has no capacity figure to
     // sort by.
     competitors.sort((a, b) => b.reputation - a.reputation);
+
+    // ECON-21: what each AI actually announces this season (0.6 x the player's market scale x a
+    // season factor x a draw fixed per season), as opposed to its production capacity.
+    const announced = season !== undefined && seasonNumber !== undefined
+        ? marketAISupplyBreakdown(season, seasonNumber, marketScaleKg ?? MARKET_K_INIT)
+        : null;
+    const announcedKgFor = (id: string): number | null => {
+        if (!announced) return null;
+        const key = (['marek', 'kasia', 'hans'] as const).find((k) => id.toLowerCase().includes(k));
+        return key ? announced[key] : null;
+    };
+    const announcedTotalKg = announced ? announced.marek + announced.kasia + announced.hans : null;
 
     const totalCapacityKg = competitors
         .filter((c) => !c.isPlayer)
@@ -128,6 +146,12 @@ export const CompetitorsPanel: React.FC<CompetitorsPanelProps> = ({ playerCash, 
                                         {comp.capacityKg !== null ? `${comp.capacityKg.toLocaleString()} kg` : '—'}
                                     </span>
                                 </div>
+                                {!comp.isPlayer && announcedKgFor(comp.id) !== null && (
+                                    <div className="flex justify-between text-sm" data-announced={comp.id}>
+                                        <span className="text-slate-400">Announced this season</span>
+                                        <span className="font-mono font-bold text-emerald-400">{announcedKgFor(comp.id)!.toLocaleString()} kg</span>
+                                    </div>
+                                )}
                                 {comp.capacityKg !== null && (
                                     <Progress value={Math.min(100, comp.capacityShare)} className="h-2 bg-slate-800" indicatorClassName={comp.isPlayer ? 'bg-rose-500' : 'bg-slate-600'} />
                                 )}
@@ -154,6 +178,11 @@ export const CompetitorsPanel: React.FC<CompetitorsPanelProps> = ({ playerCash, 
                             {totalCapacityKg.toLocaleString()} kg
                         </div>
                         <p className="text-xs text-slate-500 mt-1">Combined AI production capacity</p>
+                        {announcedTotalKg !== null && (
+                            <p className="text-xs text-emerald-400 mt-1" data-announced-total>
+                                Announced this season: {announcedTotalKg.toLocaleString()} kg
+                            </p>
+                        )}
                     </CardContent>
                 </Card>
                 <Card className="bg-slate-900 border-slate-800">

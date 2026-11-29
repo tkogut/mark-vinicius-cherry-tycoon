@@ -10,6 +10,8 @@ const FarmGrid = React.lazy(() => import("@/components/farm/FarmGrid").then(modu
 import { PlantingModal } from "@/components/farm/modals/PlantingModal"
 import { SellModal } from '@/components/farm/modals/SellModal';
 import { CompetitorsPanel } from "@/components/social/CompetitorsPanel";
+import { SkipHarvestDialog } from "@/components/farm/modals/SkipHarvestDialog";
+import { useMarketScale } from "@/hooks/useMarketScale";
 import { RankingsPanel } from "@/components/social/RankingsPanel";
 import { SportsCenter } from "@/components/sports/SportsCenter";
 import { ActionDock } from "@/components/farm/ActionDock";
@@ -31,7 +33,7 @@ import { FarmStatsModal } from "@/components/farm/modals/FarmStatsModal"
 import { HiringModal } from "@/components/farm/HiringModal"
 import { useInstallPrompt } from "@/utils/pwa"
 import { useToast } from "@/components/ui/use-toast"
-import { calculateYieldBreakdown, getUpkeepDrift, FERTILIZER_TYPES, maxStorageCapacity } from "@/lib/gameLogic"
+import { calculateYieldBreakdown, getUpkeepDrift, FERTILIZER_TYPES, maxStorageCapacity, countUnharvestedParcels } from "@/lib/gameLogic"
 import { PhaseIndicator } from "@/components/season/PhaseIndicator"
 import { WeatherEventModal, WeatherEventType } from "@/components/season/WeatherEventModal"
 import { WeatherOverlay } from "@/components/season/WeatherOverlay"
@@ -184,6 +186,18 @@ function AppContent() {
     };
 
     const currentPhase = getCurrentPhaseName(farm?.currentPhase) as any;
+
+    // Leaving the Harvest phase with parcels that would still yield cherries loses that harvest
+    // (it can only be collected in this phase), so Next Phase asks first.
+    const [skipHarvestOpen, setSkipHarvestOpen] = useState(false);
+    const unharvestedParcelCount = farm && currentPhase === 'Harvest'
+        ? countUnharvestedParcels(farm.parcels, farm.infrastructure, farm.seasonNumber)
+        : 0;
+    const handleNextPhase = () => {
+        if (unharvestedParcelCount > 0) setSkipHarvestOpen(true);
+        else advancePhase.mutate();
+    };
+    const { data: marketScaleKg } = useMarketScale();
 
     useEffect(() => {
         if (!isAuthenticated) {
@@ -472,6 +486,13 @@ function AppContent() {
                 maxTrees={maxPlantable}
                 userCash={stats.cash}
             />
+            <SkipHarvestDialog
+                open={skipHarvestOpen}
+                parcelCount={unharvestedParcelCount}
+                onGoBack={() => setSkipHarvestOpen(false)}
+                onSkip={() => { setSkipHarvestOpen(false); advancePhase.mutate(); }}
+            />
+
             <SellModal
                 isOpen={sellModalOpen}
                 onClose={() => setSellModalOpen(false)}
@@ -644,7 +665,7 @@ function AppContent() {
 
                                 {/* Advance Phase Button */}
                                 <Button
-                                    onClick={() => advancePhase.mutate()}
+                                    onClick={handleNextPhase}
                                     disabled={!isAuthenticated || advancePhase.isPending}
                                     variant="default"
                                     size="sm"
@@ -855,6 +876,9 @@ function AppContent() {
                                     playerCash={stats.cash}
                                     playerReputation={farm?.reputation}
                                     playerName={farm?.playerName}
+                                    season={farm?.currentSeason}
+                                    seasonNumber={farm ? Number(farm.seasonNumber) : undefined}
+                                    marketScaleKg={marketScaleKg}
                                 />
                             ) : activeTab === 'pool' ? (
                                 <AuctionDashboard />

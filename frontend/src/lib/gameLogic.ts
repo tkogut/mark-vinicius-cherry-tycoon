@@ -610,3 +610,20 @@ export const applySpoilage = (kg: bigint, percent: number): bigint => {
  * the same stock they agree.
  */
 export const maxStorageCapacity = (warehouseLevel: number): number => (warehouseLevel + 1) * 10000;
+
+/**
+ * Parcels that would still yield cherries but were not harvested this season. Used by the
+ * Next Phase warning: a harvest can only be collected in the Harvest phase, so leaving it
+ * with a non-zero count loses that harvest. A parcel with no trees, one already harvested
+ * this season, or one whose yield is 0 does not count.
+ */
+export const countUnharvestedParcels = (
+    parcels: CherryParcel[],
+    infrastructure: Infrastructure[],
+    seasonNumber: bigint,
+): number =>
+    parcels.filter(p =>
+        Number(p.plantedTrees) > 0 &&
+        p.lastHarvest !== seasonNumber &&
+        calculateYieldBreakdown(p, infrastructure).parcelYield > 0,
+    ).length;
