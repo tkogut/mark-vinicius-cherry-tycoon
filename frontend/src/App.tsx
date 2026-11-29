@@ -11,6 +11,8 @@ import { PlantingModal } from "@/components/farm/modals/PlantingModal"
 import { SellModal } from '@/components/farm/modals/SellModal';
 import { CompetitorsPanel } from "@/components/social/CompetitorsPanel";
 import { SkipHarvestDialog } from "@/components/farm/modals/SkipHarvestDialog";
+import { OrganicApplicationDialog } from "@/components/farm/modals/OrganicApplicationDialog";
+import { OrganicCertificateDialog } from "@/components/farm/modals/OrganicCertificateDialog";
 import { useMarketScale } from "@/hooks/useMarketScale";
 import { RankingsPanel } from "@/components/social/RankingsPanel";
 import { SportsCenter } from "@/components/sports/SportsCenter";
@@ -199,6 +201,18 @@ function AppContent() {
     };
     const { data: marketScaleKg } = useMarketScale();
 
+    // Organic: pressing the button opens an application first; the first harvest of a certified
+    // parcel opens the certificate (once per parcel; a per-viewer convenience kept in localStorage).
+    const [organicApplicationParcelId, setOrganicApplicationParcelId] = useState<string | null>(null);
+    const [certificate, setCertificate] = useState<{ parcelId: string; sizeHa: number; kg: number; seasonNumber: number } | null>(null);
+    const showCertificateOnce = (parcelId: string, kg: number) => {
+        const parcel = farm?.parcels.find(p => p.id === parcelId);
+        if (!farm || !parcel || !parcel.organicCertified || kg <= 0) return;
+        const key = `organicCertificateShown:${parcelId}`;
+        try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch { /* storage unavailable: show it */ }
+        setCertificate({ parcelId, sizeHa: parcel.size, kg, seasonNumber: Number(farm.seasonNumber) });
+    };
+
     useEffect(() => {
         if (!isAuthenticated) {
             playBGM(SOUNDS.BGM.MAIN);
@@ -264,12 +278,12 @@ function AppContent() {
             water.mutate(parcelId);
         } else if (action === 'harvest') {
             harvest.mutate(parcelId, {
-                onSuccess: () => boostHarvestVelocity(),
+                onSuccess: (amount: bigint) => { boostHarvestVelocity(); showCertificateOnce(parcelId, Number(amount)); },
             });
         } else if (action === 'fertilize') {
             fertilize.mutate({ parcelId, fertilizerType });
         } else if (action === 'organic') {
-            startOrganicConversion.mutate(parcelId);
+            setOrganicApplicationParcelId(parcelId);
         } else if (action === 'prune') {
             cutAndPrune.mutate(parcelId);
         }
@@ -486,6 +500,33 @@ function AppContent() {
                 maxTrees={maxPlantable}
                 userCash={stats.cash}
             />
+            {organicApplicationParcelId && farm && (() => {
+                const parcel = farm.parcels.find(p => p.id === organicApplicationParcelId);
+                return parcel ? (
+                    <OrganicApplicationDialog
+                        open
+                        parcelId={parcel.id}
+                        parcelSizeHa={parcel.size}
+                        totalAreaHa={farm.parcels.reduce((sum, p) => sum + p.size, 0)}
+                        farmAlreadyOrganic={farm.parcels.some(p => p.isOrganic || p.organicCertified)}
+                        cash={Number(farm.cash)}
+                        onCancel={() => setOrganicApplicationParcelId(null)}
+                        onSubmit={() => { startOrganicConversion.mutate(parcel.id); setOrganicApplicationParcelId(null); }}
+                    />
+                ) : null;
+            })()}
+
+            {certificate && (
+                <OrganicCertificateDialog
+                    open
+                    parcelId={certificate.parcelId}
+                    parcelSizeHa={certificate.sizeHa}
+                    organicKg={certificate.kg}
+                    seasonNumber={certificate.seasonNumber}
+                    onClose={() => setCertificate(null)}
+                />
+            )}
+
             <SkipHarvestDialog
                 open={skipHarvestOpen}
                 parcelCount={unharvestedParcelCount}

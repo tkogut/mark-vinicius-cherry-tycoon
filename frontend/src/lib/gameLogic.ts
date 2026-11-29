@@ -225,11 +225,35 @@ export const marketMultiplierFor = (season: Season, seasonNumber: number, quanti
 export const BASE_RETAIL_PRICE = 15;
 export const BASE_SPOT_PRICE = 10;
 
-/** Mirrors `GameLogic.calculateRetailPrice` (unit price before the market multiplier). */
+/**
+ * Mirrors `GameLogic.calculateRetailPrice` (unit price before the market multiplier).
+ * `organicShare` is the share of the sold kg that is certified organic stock (0 to 1); the +40%
+ * applies to that share only (ECON-22: it used to apply to every kg once any parcel was certified).
+ */
 export const calculateRetailPrice = (
-    basePrice: number, marketSize: number, quality: number, isOrganic: boolean, saturationMultiplier: number, seasonMultiplier: number,
+    basePrice: number, marketSize: number, quality: number, organicShare: number, saturationMultiplier: number, seasonMultiplier: number,
 ): number =>
-    basePrice * marketSize * (1.0 + (quality / 100.0 * 0.3)) * (isOrganic ? 1.4 : 1.0) * saturationMultiplier * seasonMultiplier;
+    basePrice * marketSize * (1.0 + (quality / 100.0 * 0.3)) * (1.0 + 0.4 * organicShare) * saturationMultiplier * seasonMultiplier;
+
+/**
+ * Mirrors `computeSaleQuote`'s organic split (ECON-22). Retail sells organic kg first (they carry
+ * the premium); wholesale has no premium, so it sells conventional kg first and keeps organic stock.
+ * Returns the kg of this sale paid the organic premium.
+ */
+export const organicSaleKg = (saleType: 'retail' | 'wholesale', quantity: number, organicStock: number): number =>
+    saleType === 'retail' ? Math.min(quantity, organicStock) : 0;
+
+// Organic certification takes two years (8 seasons) from the application, so the third harvest is
+// the first organic one. Mirrors `_advanceSeasonInternal` in main.mo: a conversion in season N is
+// certified at the end of season N + 7.
+export const ORGANIC_CONVERSION_SEASONS = 8;
+
+/** Which of the 8 conversion seasons the farm is in (1..8), or null when the parcel is not converting. */
+export const organicConversionSeasonNumber = (parcel: CherryParcel, seasonNumber: number): number | null => {
+    if (!parcel.isOrganic || parcel.organicCertified) return null;
+    const k = seasonNumber - Number(parcel.organicConversionSeason) + 1;
+    return Math.min(ORGANIC_CONVERSION_SEASONS, Math.max(1, k));
+};
 
 
 export const getPhModifier = (pH: number): number => {
@@ -627,3 +651,17 @@ export const countUnharvestedParcels = (
         p.lastHarvest !== seasonNumber &&
         calculateYieldBreakdown(p, infrastructure).parcelYield > 0,
     ).length;
+
+// The organic application (ECON-22 follow-up): what the player agrees to when pressing Organic.
+// Mirrors `startOrganicConversion` (the 5,000 PLN fee) and `calculateVariableCosts` in game_logic.mo
+// (fertilizer 1,500 -> 3,000 and plant protection 1,000 -> 2,000 PLN per hectare per year, plus a
+// yearly certification overhead by total area that is paid once for the whole farm).
+export const ORGANIC_APPLICATION_FEE = 5_000;
+
+export const organicCertificationOverhead = (totalAreaHa: number): number =>
+    totalAreaHa < 5 ? 1_500 : totalAreaHa < 20 ? 1_800 : totalAreaHa < 50 ? 2_090 : 2_500;
+
+/** Extra yearly running cost of converting a parcel, in PLN: inputs per hectare plus the overhead if the farm has no organic parcel yet. */
+export const organicExtraAnnualCost = (parcelSizeHa: number, totalAreaHa: number, farmAlreadyOrganic: boolean): number =>
+    Math.trunc(parcelSizeHa * (3_000 - 1_500)) + Math.trunc(parcelSizeHa * (2_000 - 1_000)) +
+    (farmAlreadyOrganic ? 0 : organicCertificationOverhead(totalAreaHa));

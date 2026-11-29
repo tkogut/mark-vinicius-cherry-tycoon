@@ -46,6 +46,9 @@ import {
     getFertilizerCost,
     isSyntheticFertilizer,
     consumesOrganicTreatment,
+    organicSaleKg,
+    organicConversionSeasonNumber,
+    ORGANIC_CONVERSION_SEASONS,
     entropyForSeason,
     marketAISupplyKg,
     marketBaselineKg,
@@ -725,12 +728,12 @@ function refRetailPrice(
     basePrice: number,
     marketSize: number,
     quality: number,
-    isOrganic: boolean,
+    organicShare: number,
     saturationMultiplier: number,
     seasonMultiplier: number,
 ): number {
     const qualityBonus = 1.0 + (quality / 100.0 * 0.3);
-    const organicPremium = isOrganic ? 1.4 : 1.0;
+    const organicPremium = 1.0 + 0.4 * organicShare;
     return basePrice * marketSize * qualityBonus * organicPremium * saturationMultiplier * seasonMultiplier;
 }
 
@@ -780,14 +783,14 @@ describe('economy parity: season sale price (ECON-02)', () => {
     });
 
     it('Summer retail price is exactly 1.15x the Autumn price, all else equal', () => {
-        const autumnPrice = refRetailPrice(100, 0.8, 60, false, 1.0, getSeasonSaleMultiplier(REF_SEASONS.Autumn));
-        const summerPrice = refRetailPrice(100, 0.8, 60, false, 1.0, getSeasonSaleMultiplier(REF_SEASONS.Summer));
+        const autumnPrice = refRetailPrice(100, 0.8, 60, 0, 1.0, getSeasonSaleMultiplier(REF_SEASONS.Autumn));
+        const summerPrice = refRetailPrice(100, 0.8, 60, 0, 1.0, getSeasonSaleMultiplier(REF_SEASONS.Summer));
         expect(summerPrice / autumnPrice).toBeCloseTo(1.15, 10);
     });
 
     it('Winter retail price is exactly 0.75x the Autumn price, all else equal', () => {
-        const autumnPrice = refRetailPrice(100, 0.8, 60, false, 1.0, getSeasonSaleMultiplier(REF_SEASONS.Autumn));
-        const winterPrice = refRetailPrice(100, 0.8, 60, false, 1.0, getSeasonSaleMultiplier(REF_SEASONS.Winter));
+        const autumnPrice = refRetailPrice(100, 0.8, 60, 0, 1.0, getSeasonSaleMultiplier(REF_SEASONS.Autumn));
+        const winterPrice = refRetailPrice(100, 0.8, 60, 0, 1.0, getSeasonSaleMultiplier(REF_SEASONS.Winter));
         expect(winterPrice / autumnPrice).toBeCloseTo(0.75, 10);
     });
 
@@ -800,8 +803,8 @@ describe('economy parity: season sale price (ECON-02)', () => {
     ] as const)('%s: retail price carries the season term through the product', (_name, season, mult) => {
         const seasonMult = getSeasonSaleMultiplier(season);
         expect(seasonMult).toBeCloseTo(mult, 10);
-        const withSeason = refRetailPrice(100, 0.8, 60, false, 1.0, seasonMult);
-        const withoutSeason = refRetailPrice(100, 0.8, 60, false, 1.0, 1.0);
+        const withSeason = refRetailPrice(100, 0.8, 60, 0, 1.0, seasonMult);
+        const withoutSeason = refRetailPrice(100, 0.8, 60, 0, 1.0, 1.0);
         expect(withSeason / withoutSeason).toBeCloseTo(mult, 10);
     });
 
@@ -1385,8 +1388,11 @@ describe('economy parity: a market that scales with the player (ECON-21)', () =>
 
     it('mirrors calculateRetailPrice (unit price before the market multiplier)', () => {
         // main.mo replica, Autumn, quality 77: retail 1,000 kg paid 7.385 PLN/kg at multiplier 0.5 before ECON-21.
-        expect(calculateRetailPrice(15, 0.8, 77, false, 1.0, 1.0) * 0.5).toBeCloseTo(7.386, 2);
-        expect(calculateRetailPrice(15, 0.8, 77, true, 1.0, 1.0)).toBeCloseTo(calculateRetailPrice(15, 0.8, 77, false, 1.0, 1.0) * 1.4, 10);
+        expect(calculateRetailPrice(15, 0.8, 77, 0, 1.0, 1.0) * 0.5).toBeCloseTo(7.386, 2);
+        expect(calculateRetailPrice(15, 0.8, 77, 1, 1.0, 1.0)).toBeCloseTo(calculateRetailPrice(15, 0.8, 77, 0, 1.0, 1.0) * 1.4, 10);
+        // ECON-22, replica-observed (2026-11-29): 1,000 of 2,000 kg organic -> base per kg 16.343 vs
+        // 13.618 all conventional = x1.2, not x1.4. The premium is on the organic kg only.
+        expect(calculateRetailPrice(15, 0.8, 77, 0.5, 1.0, 1.0) / calculateRetailPrice(15, 0.8, 77, 0, 1.0, 1.0)).toBeCloseTo(1.2, 10);
     });
 
     it('keeps the constants in step with competitor_logic.mo', () => {
@@ -1415,5 +1421,35 @@ describe('economy parity: a market that scales with the player (ECON-21)', () =>
         for (const cap of Object.values(AI_CAPACITY_KG)) {
             expect(mo).toContain(`productionCapacity = ${us(cap)};`);
         }
+    });
+});
+
+describe('economy parity: organic certification takes two years, the premium is paid on organic kg only', () => {
+    const parcelOf = (over: Record<string, unknown>) => ({ isOrganic: true, organicCertified: false, organicConversionSeason: 1n, ...over }) as never;
+
+    it('retail sells organic kg first, wholesale sells none of them (and keeps the stock)', () => {
+        expect(organicSaleKg('retail', 2000, 1000)).toBe(1000);
+        expect(organicSaleKg('retail', 500, 1000)).toBe(500);
+        expect(organicSaleKg('retail', 2000, 0)).toBe(0);
+        expect(organicSaleKg('wholesale', 2000, 1000)).toBe(0);
+    });
+
+    it('numbers the eight conversion seasons from the application, and stops once certified', () => {
+        expect(ORGANIC_CONVERSION_SEASONS).toBe(8);
+        // Replica-observed (2026-11-29): applied in season 1 (Spring, Investment); certified when
+        // season 9 begins, so harvests 1 and 2 (seasons 2 and 6) are conventional and harvest 3
+        // (season 10) is the first organic one (4,762 kg organic on that run).
+        expect(organicConversionSeasonNumber(parcelOf({}), 1)).toBe(1);
+        expect(organicConversionSeasonNumber(parcelOf({}), 2)).toBe(2);
+        expect(organicConversionSeasonNumber(parcelOf({}), 8)).toBe(8);
+        expect(organicConversionSeasonNumber(parcelOf({ organicCertified: true }), 9)).toBeNull();
+        expect(organicConversionSeasonNumber(parcelOf({ isOrganic: false }), 3)).toBeNull();
+    });
+
+    it('keeps the certification rule in step with main.mo (certified at the end of season N + 7)', () => {
+        const mo = readFileSync(resolve(REPO_ROOT, 'backend/main.mo'), 'utf8');
+        expect(mo).toContain(`farm.seasonNumber >= p.organicConversionSeason + ${ORGANIC_CONVERSION_SEASONS - 1}`);
+        expect(mo).toContain('organicShare');
+        expect(mo).not.toMatch(/hasOrganicCertified\s*:=\s*true/); // the any-parcel-certified flag (ECON-22) is gone
     });
 });

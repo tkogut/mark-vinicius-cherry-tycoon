@@ -446,7 +446,8 @@ module {
     seasonDemandKg: Nat;
     baselineKg: Nat;
     averageQuality: Nat;
-    hasOrganicCertified: Bool;
+    hasOrganicCertified: Bool; // true when part of this sale is organic stock (ECON-22)
+    organicKg: Nat; // kg of this sale paid the organic premium (retail only, organic stock first)
     hasProcessingFacility: Bool;
   };
   public type FarmOverview = {

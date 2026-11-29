@@ -29,7 +29,7 @@ import {
     TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { ParcelDetailsPanel } from './ParcelDetailsPanel';
-import { calculateYieldBreakdown } from '@/lib/gameLogic';
+import { calculateYieldBreakdown, organicConversionSeasonNumber, ORGANIC_CONVERSION_SEASONS } from '@/lib/gameLogic';
 import { FertilizerTypeMenu } from './FertilizerTypeMenu';
 import { isActionAllowed, SeasonPhase, PHASE_LABELS } from '@/config/phaseConstants';
 import {
@@ -81,6 +81,7 @@ export const ParcelCard: React.FC<ParcelCardProps> = ({ parcel, onAction, curren
     const canCutAndPrune = isPlanted && isActionAllowed(phaseKey, 'prune');
     const canWater = isPlanted && isActionAllowed(phaseKey, 'water');
     const canConvertOrganic = !parcel.isOrganic && isActionAllowed(phaseKey, 'organic');
+    const conversionSeason = seasonNumber !== undefined ? organicConversionSeasonNumber(parcel, seasonNumber) : null;
     const canFertilize = isPlanted && isActionAllowed(phaseKey, 'fertilize');
 
     const isDormant = isAutumn || isWinter;
@@ -159,7 +160,7 @@ export const ParcelCard: React.FC<ParcelCardProps> = ({ parcel, onAction, curren
                                             <p className="text-xs">
                                                 {parcel.organicCertified
                                                     ? "Certified Organic (1.4x Premium)"
-                                                    : "Organic Conversion in Progress (Year 1/2)"}
+                                                    : `Organic conversion in progress${conversionSeason !== null ? ` (season ${conversionSeason} of ${ORGANIC_CONVERSION_SEASONS}; the third harvest is the first organic one)` : ""}`}
                                             </p>
                                         </TooltipContent>
                                     </Tooltip>

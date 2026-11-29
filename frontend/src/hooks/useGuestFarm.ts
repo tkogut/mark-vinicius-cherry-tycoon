@@ -14,6 +14,7 @@ import {
     marketMultiplierFor,
     marketScaleFor,
     calculateRetailPrice,
+    organicSaleKg,
     calculateWholesalePrice,
     calculateAverageQualityScore,
     getSeasonSaleMultiplier,
@@ -325,23 +326,20 @@ export function useGuestFarm() {
         const marketMult = marketMultiplierFor(f0.currentSeason, Number(f0.seasonNumber), quantity, soldBefore, k);
         const quality = calculateAverageQualityScore(f0.parcels, f0.infrastructure);
         const seasonMult = getSeasonSaleMultiplier(f0.currentSeason);
-        const organicCertified = f0.parcels.some(p => p.organicCertified);
+        const organicKg = organicSaleKg(marketType === 'retail' ? 'retail' : 'wholesale', quantity, Number(f0.inventory.organicCherries));
         const unitPrice = marketType === 'retail'
-            ? calculateRetailPrice(BASE_RETAIL_PRICE, f0.parcels.length > 0 ? Number(f0.parcels[0].region.marketSize) : 0.8, quality, organicCertified, 1.0, seasonMult)
+            ? calculateRetailPrice(BASE_RETAIL_PRICE, f0.parcels.length > 0 ? Number(f0.parcels[0].region.marketSize) : 0.8, quality, organicKg / quantity, 1.0, seasonMult)
             : calculateWholesalePrice(BASE_SPOT_PRICE, quantity, quality, 1.0, seasonMult, f0.infrastructure.some(i => 'ProcessingFacility' in i.infraType));
         const revenue = BigInt(Math.max(quantity, Math.floor(unitPrice * marketMult * quantity))); // floor: 1 PLN/kg, as in main.mo
 
         mutateLocal(f => {
+            // ECON-22: the organic kg that carried the premium go first, then conventional kg
             let remaining = BigInt(quantity);
-            let organic = f.inventory.organicCherries;
+            let organic = f.inventory.organicCherries - BigInt(organicKg);
+            remaining -= BigInt(organicKg);
             let regular = f.inventory.cherries;
-            if (organicCertified) {
-                const take = organic >= remaining ? remaining : organic;
-                organic -= take; remaining -= take; regular -= remaining;
-            } else {
-                const take = regular >= remaining ? remaining : regular;
-                regular -= take; remaining -= take; organic -= remaining;
-            }
+            const takeRegular = regular >= remaining ? remaining : regular;
+            regular -= takeRegular; remaining -= takeRegular; organic -= remaining;
             f.inventory = { ...f.inventory, cherries: regular, organicCherries: organic };
             f.cash += revenue;
             return f;
