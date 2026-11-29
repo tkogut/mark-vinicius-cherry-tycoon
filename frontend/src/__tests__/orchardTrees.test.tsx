@@ -6,7 +6,7 @@ import { render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PlantingModal } from '@/components/farm/modals/PlantingModal';
-import { parcelTreeSummary, plantingPreview, countUnharvestedParcels, calculateYieldBreakdown, maxPlantableTrees } from '@/lib/gameLogic';
+import { organicConversionStatus, parcelTreeSummary, plantingPreview, countUnharvestedParcels, calculateYieldBreakdown, maxPlantableTrees } from '@/lib/gameLogic';
 import { addGuestCohort, getGuestCohorts, resetGuestCohorts } from '@/lib/guestCohorts';
 
 vi.mock('@/hooks/useFarm', () => ({ useStability: () => ({ data: undefined }) }));
@@ -29,7 +29,9 @@ describe('parcelTreeSummary', () => {
         const s = parcelTreeSummary(parcel({ plantedTrees: 200n }), [[0, 150]], 6);
         expect(s.total).toBe(200);
         expect(s.bearing).toBe(200); // 50 mature + 150 at age 1
+        expect(s.mature).toBe(50);
         expect(s.young).toBe(150);
+        expect(s.mature + s.young).toBe(s.total); // nothing is counted twice
         expect(s.yearsToFull).toBe(2);
         expect(s.meq).toBeCloseTo(50 + 150 * 0.33, 9);
     });
@@ -114,7 +116,8 @@ describe('wiring', () => {
     it('the orchard summary tells bearing from young trees', () => {
         const orchard = read('../components/farm/ImperialOrchard.tsx');
         expect(orchard).toContain('parcelTreeSummary(p, cohortsById?.[p.id] ?? [], seasonNumber)');
-        expect(orchard).toContain('bearing · ');
+        expect(orchard).toContain('mature · ');
+        expect(orchard).toContain('organicConversionStatus(p, seasonNumber)');
     });
     it('the guest plants cohorts and rejects a harvest with no bearing tree', () => {
         const guest = read('../hooks/useGuestFarm.ts');
@@ -143,5 +146,24 @@ describe('how many trees can be planted (the modal said 50 PLN and a fixed 200)'
         const app = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8');
         expect(app).toContain('maxPlantableTrees(plantingParcel, stats.cash)');
         expect(app).not.toContain('stats.cash / 50n');
+    });
+});
+
+describe('organic conversion status (the orchard info box)', () => {
+    const converting = (conv: number) => parcel({ isOrganic: true, organicCertified: false, organicConversionSeason: BigInt(conv) });
+    it('matches the replica timeline: applied in season 1, certified when season 9 begins, first organic harvest in season 10 (year 3)', () => {
+        const s = organicConversionStatus(converting(1), 1)!;
+        expect(s).toEqual({ seasonOfEight: 1, seasonsLeft: 8, firstOrganicHarvestSeason: 10, firstOrganicHarvestYear: 3 });
+        expect(organicConversionStatus(converting(1), 3)).toMatchObject({ seasonOfEight: 3, seasonsLeft: 6 });
+        expect(organicConversionStatus(converting(1), 8)).toMatchObject({ seasonOfEight: 8, seasonsLeft: 1 });
+    });
+    it('moves with the season of the application', () => {
+        expect(organicConversionStatus(converting(5), 5)).toMatchObject({ firstOrganicHarvestSeason: 14, firstOrganicHarvestYear: 4 });
+        expect(organicConversionStatus(converting(9), 12)).toMatchObject({ seasonOfEight: 4, firstOrganicHarvestSeason: 18, firstOrganicHarvestYear: 5 });
+        expect(organicConversionStatus(converting(2), 2)).toMatchObject({ firstOrganicHarvestSeason: 10 }); // applied in a Summer
+    });
+    it('is null for a conventional or an already certified parcel', () => {
+        expect(organicConversionStatus(parcel(), 4)).toBeNull();
+        expect(organicConversionStatus(parcel({ isOrganic: true, organicCertified: true }), 12)).toBeNull();
     });
 });

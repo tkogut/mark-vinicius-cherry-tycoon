@@ -727,7 +727,9 @@ export const organicExtraAnnualCost = (parcelSizeHa: number, totalAreaHa: number
 // ---------------------------------------------------------------------------
 export interface ParcelTreeSummary {
     total: number;
-    /** Trees that bear fruit now (age 1 to 40, any share of a full crop). */
+    /** Trees at full crop (age 3 to 40). With `young` they add up to the live trees: nothing is counted twice. */
+    mature: number;
+    /** Trees that bear fruit now (age 1 to 40, any share of a full crop); the young ones of age 1 and 2 are included. */
     bearing: number;
     /** Trees younger than 3 years: bearing less than a full crop, or not yet. */
     young: number;
@@ -750,17 +752,19 @@ export const parcelTreeSummary = (
         { count: legacy, age: Number(parcel.treeAge) },
         ...cohorts.map(([year, count]) => ({ count, age: treeCohortAge(seasonNumber, year) })),
     ].filter((g) => g.count > 0);
+    let mature = 0;
     let bearing = 0;
     let young = 0;
     let yearsToFull = 0;
     for (const g of groups) {
+        if (g.age >= 3 && g.age <= 40) mature += g.count;
         if (g.age >= 1 && g.age <= 40) bearing += g.count;
         if (g.age < 3) {
             young += g.count;
             yearsToFull = Math.max(yearsToFull, 3 - g.age);
         }
     }
-    return { total, bearing, young, yearsToFull, meq: matureEquivalentTrees(legacy, Number(parcel.treeAge), cohorts, seasonNumber) };
+    return { total, mature, bearing, young, yearsToFull, meq: matureEquivalentTrees(legacy, Number(parcel.treeAge), cohorts, seasonNumber) };
 };
 
 /**
@@ -786,4 +790,33 @@ export const plantingPreview = (
         const kg = calculateYieldBreakdown(aged, infrastructure, null, null, 1.0, withNew, seasonNumber + 4 * yearsAhead).parcelYield;
         return { yearsAhead, kg: Math.trunc(kg) };
     });
+};
+
+/**
+ * Where a parcel is on the way to its organic certificate, for the orchard info box. A conversion
+ * started in season N is certified at the end of season N + 7 (the 2-year rule of `ECON-24`), so the
+ * first organic harvest is the first Summer (season = 2 mod 4) from season N + 8 on.
+ * Returns null for a parcel that is not converting (conventional, or already certified).
+ */
+export interface OrganicConversionStatus {
+    /** Which of the 8 conversion seasons the farm is in (1..8). */
+    seasonOfEight: number;
+    /** Season changes until the parcel is certified (1 in the last conversion season). */
+    seasonsLeft: number;
+    /** The Summer season number of the first organic harvest, and its year (1 = the first year of play). */
+    firstOrganicHarvestSeason: number;
+    firstOrganicHarvestYear: number;
+}
+
+export const organicConversionStatus = (parcel: CherryParcel, seasonNumber: number): OrganicConversionStatus | null => {
+    const seasonOfEight = organicConversionSeasonNumber(parcel, seasonNumber);
+    if (seasonOfEight === null) return null;
+    const certifiedFrom = Number(parcel.organicConversionSeason) + ORGANIC_CONVERSION_SEASONS; // first season that is certified
+    const firstSummer = certifiedFrom + (((2 - (certifiedFrom % 4)) % 4) + 4) % 4;
+    return {
+        seasonOfEight,
+        seasonsLeft: Math.max(1, certifiedFrom - seasonNumber),
+        firstOrganicHarvestSeason: firstSummer,
+        firstOrganicHarvestYear: Math.floor(firstSummer / 4) + 1,
+    };
 };

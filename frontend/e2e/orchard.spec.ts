@@ -371,7 +371,18 @@ test.describe('orchard info: bearing and young trees (plan 004)', () => {
     test('says how many trees bear fruit now and how many are young, with the years to a full crop', async ({ page }) => {
         await openOrchard(page, { sectors: 2, trees: 200, young: 150 });
         // two parcels of 200 trees, 150 planted this year each: 100 bearing, 300 young, a full crop in 3 years
-        await expect(page.locator('[data-orchard-trees]')).toHaveText('100 bearing · 300 young (full crop in 3 yrs)');
+        await expect(page.locator('[data-orchard-trees]')).toHaveText('100 mature · 300 young (full crop in 3 yrs)');
+    });
+
+    test('shows how far the organic conversion is and when the first organic harvest comes', async ({ page }) => {
+        await openOrchard(page, { sectors: 1, trees: 100, organic: 'true' });
+        // applied in season 1, now season 3: certified at the start of season 9, first organic Summer is season 10 (year 3)
+        await expect(page.locator('[data-orchard-organic]')).toHaveText('Organic: conversion season 3 of 8, certified in 6 seasons · first organic harvest: Summer, year 3');
+    });
+
+    test('shows no organic line for a conventional orchard', async ({ page }) => {
+        await openOrchard(page, { sectors: 1, trees: 100 });
+        await expect(page.locator('[data-orchard-organic]')).toHaveCount(0);
     });
 
     test('shows no young-tree line when every tree is mature', async ({ page }) => {

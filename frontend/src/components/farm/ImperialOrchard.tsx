@@ -13,7 +13,7 @@ import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu
 import { FertilizerTypeMenu } from './FertilizerTypeMenu';
 import { FertilizerType } from '@/lib/gameLogic';
 import { isActionAllowed, type GameAction, type SeasonPhase } from '@/config/phaseConstants';
-import { parcelTreeSummary } from '@/lib/gameLogic';
+import { parcelTreeSummary, organicConversionStatus } from '@/lib/gameLogic';
 
 interface ImperialOrchardProps {
     parcels: any[];
@@ -1008,17 +1008,25 @@ export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, seaso
             ? [region.commune, region.county, provinceLabel].filter(Boolean).join(', ')
             : (county || null);
         // Plan 004 PR2: how many of those trees bear fruit now and how many are still young
-        let bearingTrees = 0;
+        let matureTrees = 0;
         let youngTrees = 0;
         let yearsToFull = 0;
         for (const p of displayParcels) {
             if (!p?.plantedTrees || typeof p.size !== 'number') continue;
             const t = parcelTreeSummary(p, cohortsById?.[p.id] ?? [], seasonNumber);
-            bearingTrees += t.bearing;
+            matureTrees += t.mature;
             youngTrees += t.young;
             yearsToFull = Math.max(yearsToFull, t.yearsToFull);
         }
-        return { totalTrees, bearingTrees, youngTrees, yearsToFull, avgFertility, avgHumidity, locationLabel };
+        // The slowest converting parcel decides when the whole farm has certified organic stock
+        let organicStatus: ReturnType<typeof organicConversionStatus> = null;
+        for (const p of displayParcels) {
+            if (typeof p?.size !== 'number') continue;
+            const s = organicConversionStatus(p, seasonNumber);
+            if (s && (!organicStatus || s.seasonsLeft > organicStatus.seasonsLeft)) organicStatus = s;
+        }
+        const certifiedParcels = displayParcels.filter((p) => p?.organicCertified).length;
+        return { totalTrees, matureTrees, youngTrees, yearsToFull, organicStatus, certifiedParcels, avgFertility, avgHumidity, locationLabel };
     }, [displayParcels, county, cohortsById, seasonNumber]);
 
     const [selectedParcel, setSelectedParcel] = useState<{ id: string, screenX: number, screenY: number, parcel: any } | null>(null);
@@ -1617,8 +1625,22 @@ export const ImperialOrchard: React.FC<ImperialOrchardProps> = ({ parcels, seaso
                             <div className="flex items-center gap-2 text-[10px] font-mono" data-orchard-trees>
                                 <Sprout className="h-3 w-3 text-[var(--emerald-glow)] flex-shrink-0" />
                                 <span className="text-slate-300">
-                                    {orchardSummary.bearingTrees.toLocaleString()} bearing · {orchardSummary.youngTrees.toLocaleString()} young (full crop in {orchardSummary.yearsToFull} {orchardSummary.yearsToFull === 1 ? 'yr' : 'yrs'})
+                                    {orchardSummary.matureTrees.toLocaleString()} mature · {orchardSummary.youngTrees.toLocaleString()} young (full crop in {orchardSummary.yearsToFull} {orchardSummary.yearsToFull === 1 ? 'yr' : 'yrs'})
                                 </span>
+                            </div>
+                        )}
+                        {orchardSummary.organicStatus && (
+                            <div className="flex items-center gap-2 text-[10px] font-mono" data-orchard-organic>
+                                <Leaf className="h-3 w-3 text-[var(--emerald-glow)] flex-shrink-0" />
+                                <span className="text-slate-300">
+                                    Organic: conversion season {orchardSummary.organicStatus.seasonOfEight} of 8, certified in {orchardSummary.organicStatus.seasonsLeft} {orchardSummary.organicStatus.seasonsLeft === 1 ? 'season' : 'seasons'} · first organic harvest: Summer, year {orchardSummary.organicStatus.firstOrganicHarvestYear}
+                                </span>
+                            </div>
+                        )}
+                        {!orchardSummary.organicStatus && orchardSummary.certifiedParcels > 0 && (
+                            <div className="flex items-center gap-2 text-[10px] font-mono" data-orchard-organic>
+                                <Leaf className="h-3 w-3 text-[var(--emerald-glow)] flex-shrink-0" />
+                                <span className="text-slate-300">Organic: certified</span>
                             </div>
                         )}
                         {orchardSummary.locationLabel && (

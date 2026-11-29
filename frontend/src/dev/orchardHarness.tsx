@@ -41,6 +41,9 @@ const makeParcel = (i: number) => ({
     fertility: 0.55 + i * 0.05,
     isHarvested: false,
     isOrganic,
+    // ?organic=true shows a parcel converting since season 1 (the harness is in season 3)
+    organicCertified: false,
+    organicConversionSeason: isOrganic ? 1n : 0n,
 });
 
 const parcels = Array.from({ length: sectors }, (_, i) => makeParcel(i));
