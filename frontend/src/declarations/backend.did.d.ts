@@ -183,25 +183,27 @@ export type GameResult = { 'Ok' : string } |
   { 'Err' : GameError };
 export type GameResult_1 = { 'Ok' : bigint } |
   { 'Err' : GameError };
-export type GameResult_10 = {
+export type GameResult_10 = { 'Ok' : ParcelCohorts } |
+  { 'Err' : GameError };
+export type GameResult_11 = {
     'Ok' : { 'contracts' : Array<AuctionContract>, 'spotPrice' : bigint }
   } |
   { 'Err' : GameError };
-export type GameResult_11 = { 'Ok' : MarketPrice } |
+export type GameResult_12 = { 'Ok' : MarketPrice } |
   { 'Err' : GameError };
-export type GameResult_12 = { 'Ok' : Inventory__1 } |
+export type GameResult_13 = { 'Ok' : Inventory__1 } |
   { 'Err' : GameError };
-export type GameResult_13 = { 'Ok' : FarmOverview } |
+export type GameResult_14 = { 'Ok' : FarmOverview } |
   { 'Err' : GameError };
-export type GameResult_14 = { 'Ok' : Array<AICompetitor> } |
+export type GameResult_15 = { 'Ok' : Array<AICompetitor> } |
   { 'Err' : GameError };
-export type GameResult_15 = { 'Ok' : Array<FootballClub> } |
+export type GameResult_16 = { 'Ok' : Array<FootballClub> } |
   { 'Err' : GameError };
-export type GameResult_16 = { 'Ok' : Array<AuctionContract> } |
+export type GameResult_17 = { 'Ok' : Array<AuctionContract> } |
   { 'Err' : GameError };
-export type GameResult_17 = { 'Ok' : Array<Bid> } |
+export type GameResult_18 = { 'Ok' : Array<Bid> } |
   { 'Err' : GameError };
-export type GameResult_18 = {
+export type GameResult_19 = {
     'Ok' : {
       'available' : bigint,
       'isRisky' : boolean,
@@ -209,24 +211,31 @@ export type GameResult_18 = {
     }
   } |
   { 'Err' : GameError };
-export type GameResult_19 = { 'Ok' : InsurancePolicy } |
-  { 'Err' : GameError };
 export type GameResult_2 = { 'Ok' : SaleQuote } |
+  { 'Err' : GameError };
+export type GameResult_20 = { 'Ok' : InsurancePolicy } |
   { 'Err' : GameError };
 export type GameResult_3 = { 'Ok' : ForecastReport } |
   { 'Err' : GameError };
-export type GameResult_4 = { 'Ok' : ForwardContractResult } |
+export type GameResult_4 = { 'Ok' : HarvestPreview } |
   { 'Err' : GameError };
-export type GameResult_5 = { 'Ok' : Array<string> } |
+export type GameResult_5 = { 'Ok' : ForwardContractResult } |
   { 'Err' : GameError };
-export type GameResult_6 = { 'Ok' : Statistics } |
+export type GameResult_6 = { 'Ok' : Array<string> } |
   { 'Err' : GameError };
-export type GameResult_7 = { 'Ok' : PlayerFarm } |
+export type GameResult_7 = { 'Ok' : Statistics } |
   { 'Err' : GameError };
-export type GameResult_8 = { 'Ok' : CherryParcel__1 } |
+export type GameResult_8 = { 'Ok' : PlayerFarm } |
   { 'Err' : GameError };
-export type GameResult_9 = { 'Ok' : ParcelCohorts } |
+export type GameResult_9 = { 'Ok' : CherryParcel__1 } |
   { 'Err' : GameError };
+export interface HarvestPreview {
+  'yieldKg' : bigint,
+  'lostKg' : bigint,
+  'capacityKg' : bigint,
+  'freeKg' : bigint,
+  'storedKg' : bigint,
+}
 export interface Infrastructure {
   'purchasedSeason' : bigint,
   'infraType' : InfrastructureType,
@@ -503,45 +512,46 @@ export interface _SERVICE {
   'assignCallerUserRole' : ActorMethod<[Principal, UserRole], undefined>,
   'assignParcelToPlayer' : ActorMethod<[string, Principal], GameResult>,
   'buyClubShares' : ActorMethod<[string, bigint], GameResult>,
-  'buyInsurance' : ActorMethod<[InsuranceType], GameResult_19>,
+  'buyInsurance' : ActorMethod<[InsuranceType], GameResult_20>,
   'buyParcel' : ActorMethod<[string, bigint], GameResult>,
-  'checkStability' : ActorMethod<[], GameResult_18>,
+  'checkStability' : ActorMethod<[], GameResult_19>,
   'commitPreSeasonFuture' : ActorMethod<[string, bigint], GameResult>,
   'cutAndPrune' : ActorMethod<[string], GameResult>,
   'debugClearBidsAndContracts' : ActorMethod<[], GameResult>,
   'debugClearMarket' : ActorMethod<[], GameResult>,
-  'debugGetBids' : ActorMethod<[], GameResult_17>,
+  'debugGetBids' : ActorMethod<[], GameResult_18>,
   'debugResetPlayer' : ActorMethod<[], GameResult>,
   'debugSetAIInventory' : ActorMethod<[string, bigint], GameResult>,
   'debugSetInventory' : ActorMethod<[bigint, bigint], GameResult>,
   'debugSetWeather' : ActorMethod<[Weather, number, boolean], GameResult>,
   'fertilizeParcel' : ActorMethod<[string, string], GameResult>,
-  'getActiveContracts' : ActorMethod<[], GameResult_16>,
-  'getAvailableFootballClubs' : ActorMethod<[], GameResult_15>,
+  'getActiveContracts' : ActorMethod<[], GameResult_17>,
+  'getAvailableFootballClubs' : ActorMethod<[], GameResult_16>,
   'getCallerUserRole' : ActorMethod<[], UserRole>,
   'getCashBalance' : ActorMethod<[], GameResult_1>,
   'getCompetitorSummaries' : ActorMethod<[], Array<AICompetitorSummary>>,
-  'getCompetitorsDetail' : ActorMethod<[], GameResult_14>,
-  'getFarmOverview' : ActorMethod<[], GameResult_13>,
+  'getCompetitorsDetail' : ActorMethod<[], GameResult_15>,
+  'getFarmOverview' : ActorMethod<[], GameResult_14>,
   'getGlobalLeaderboard' : ActorMethod<[], Array<LeaderboardEntry>>,
   'getGlobalSeason' : ActorMethod<[], bigint>,
-  'getInventory' : ActorMethod<[], GameResult_12>,
-  'getMarketPrices' : ActorMethod<[], GameResult_11>,
-  'getMarketState' : ActorMethod<[], GameResult_10>,
-  'getParcelCohorts' : ActorMethod<[string], GameResult_9>,
-  'getParcelDetails' : ActorMethod<[string], GameResult_8>,
-  'getPlayerFarm' : ActorMethod<[], GameResult_7>,
+  'getInventory' : ActorMethod<[], GameResult_13>,
+  'getMarketPrices' : ActorMethod<[], GameResult_12>,
+  'getMarketState' : ActorMethod<[], GameResult_11>,
+  'getParcelCohorts' : ActorMethod<[string], GameResult_10>,
+  'getParcelDetails' : ActorMethod<[string], GameResult_9>,
+  'getPlayerFarm' : ActorMethod<[], GameResult_8>,
   'getPlayerRank' : ActorMethod<[Principal], [] | [bigint]>,
-  'getPlayerStats' : ActorMethod<[], GameResult_6>,
+  'getPlayerStats' : ActorMethod<[], GameResult_7>,
   'getTotalPlayers' : ActorMethod<[], bigint>,
-  'getYearlyInsights' : ActorMethod<[], GameResult_5>,
+  'getYearlyInsights' : ActorMethod<[], GameResult_6>,
   'harvestCherries' : ActorMethod<[string], GameResult_1>,
   'hireLabor' : ActorMethod<[string], GameResult>,
   'initializePlayer' : ActorMethod<[string, string], GameResult>,
   'inspectAndRepair' : ActorMethod<[], GameResult>,
   'isCallerAdmin' : ActorMethod<[], boolean>,
-  'negotiateForwardContract' : ActorMethod<[string, bigint], GameResult_4>,
+  'negotiateForwardContract' : ActorMethod<[string, bigint], GameResult_5>,
   'plantTrees' : ActorMethod<[string, bigint], GameResult>,
+  'previewHarvest' : ActorMethod<[string], GameResult_4>,
   'purchaseCropInsurance' : ActorMethod<[], GameResult>,
   'purchaseMarketForecast' : ActorMethod<[], GameResult_3>,
   'purchaseParcel' : ActorMethod<[Province, number], GameResult>,

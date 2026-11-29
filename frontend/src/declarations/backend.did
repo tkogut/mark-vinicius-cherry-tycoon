@@ -319,40 +319,53 @@ type Infrastructure =
    maintenanceCost: nat;
    purchasedSeason: nat;
  };
-type GameResult_9 = 
- variant {
-   Err: GameError;
-   Ok: ParcelCohorts;
+type HarvestPreview = 
+ record {
+   capacityKg: nat;
+   freeKg: nat;
+   lostKg: nat;
+   storedKg: nat;
+   yieldKg: nat;
  };
-type GameResult_8 = 
+type GameResult_9 = 
  variant {
    Err: GameError;
    Ok: CherryParcel__1;
  };
-type GameResult_7 = 
+type GameResult_8 = 
  variant {
    Err: GameError;
    Ok: PlayerFarm;
  };
-type GameResult_6 = 
+type GameResult_7 = 
  variant {
    Err: GameError;
    Ok: Statistics;
  };
-type GameResult_5 = 
+type GameResult_6 = 
  variant {
    Err: GameError;
    Ok: vec text;
  };
-type GameResult_4 = 
+type GameResult_5 = 
  variant {
    Err: GameError;
    Ok: ForwardContractResult;
+ };
+type GameResult_4 = 
+ variant {
+   Err: GameError;
+   Ok: HarvestPreview;
  };
 type GameResult_3 = 
  variant {
    Err: GameError;
    Ok: ForecastReport;
+ };
+type GameResult_20 = 
+ variant {
+   Err: GameError;
+   Ok: InsurancePolicy;
  };
 type GameResult_2 = 
  variant {
@@ -362,59 +375,59 @@ type GameResult_2 =
 type GameResult_19 = 
  variant {
    Err: GameError;
-   Ok: InsurancePolicy;
- };
-type GameResult_18 = 
- variant {
-   Err: GameError;
    Ok: record {
          available: nat;
          estimatedCost: nat;
          isRisky: bool;
        };
  };
-type GameResult_17 = 
+type GameResult_18 = 
  variant {
    Err: GameError;
    Ok: vec Bid;
  };
-type GameResult_16 = 
+type GameResult_17 = 
  variant {
    Err: GameError;
    Ok: vec AuctionContract;
  };
-type GameResult_15 = 
+type GameResult_16 = 
  variant {
    Err: GameError;
    Ok: vec FootballClub;
  };
-type GameResult_14 = 
+type GameResult_15 = 
  variant {
    Err: GameError;
    Ok: vec AICompetitor;
  };
-type GameResult_13 = 
+type GameResult_14 = 
  variant {
    Err: GameError;
    Ok: FarmOverview;
  };
-type GameResult_12 = 
+type GameResult_13 = 
  variant {
    Err: GameError;
    Ok: Inventory__1;
  };
-type GameResult_11 = 
+type GameResult_12 = 
  variant {
    Err: GameError;
    Ok: MarketPrice;
  };
-type GameResult_10 = 
+type GameResult_11 = 
  variant {
    Err: GameError;
    Ok: record {
          contracts: vec AuctionContract;
          spotPrice: nat;
        };
+ };
+type GameResult_10 = 
+ variant {
+   Err: GameError;
+   Ok: ParcelCohorts;
  };
 type GameResult_1 = 
  variant {
@@ -638,45 +651,46 @@ service : {
   assignCallerUserRole: (principal, UserRole) -> ();
   assignParcelToPlayer: (text, principal) -> (GameResult);
   buyClubShares: (text, nat) -> (GameResult);
-  buyInsurance: (InsuranceType) -> (GameResult_19);
+  buyInsurance: (InsuranceType) -> (GameResult_20);
   buyParcel: (text, nat) -> (GameResult);
-  checkStability: () -> (GameResult_18) query;
+  checkStability: () -> (GameResult_19) query;
   commitPreSeasonFuture: (text, nat) -> (GameResult);
   cutAndPrune: (text) -> (GameResult);
   debugClearBidsAndContracts: () -> (GameResult);
   debugClearMarket: () -> (GameResult);
-  debugGetBids: () -> (GameResult_17) query;
+  debugGetBids: () -> (GameResult_18) query;
   debugResetPlayer: () -> (GameResult);
   debugSetAIInventory: (text, nat) -> (GameResult);
   debugSetInventory: (nat, nat) -> (GameResult);
   debugSetWeather: (Weather, float64, bool) -> (GameResult);
   fertilizeParcel: (text, text) -> (GameResult);
-  getActiveContracts: () -> (GameResult_16) query;
-  getAvailableFootballClubs: () -> (GameResult_15) query;
+  getActiveContracts: () -> (GameResult_17) query;
+  getAvailableFootballClubs: () -> (GameResult_16) query;
   getCallerUserRole: () -> (UserRole) query;
   getCashBalance: () -> (GameResult_1) query;
   getCompetitorSummaries: () -> (vec AICompetitorSummary) query;
-  getCompetitorsDetail: () -> (GameResult_14) query;
-  getFarmOverview: () -> (GameResult_13) query;
+  getCompetitorsDetail: () -> (GameResult_15) query;
+  getFarmOverview: () -> (GameResult_14) query;
   getGlobalLeaderboard: () -> (vec LeaderboardEntry) query;
   getGlobalSeason: () -> (nat) query;
-  getInventory: () -> (GameResult_12) query;
-  getMarketPrices: () -> (GameResult_11) query;
-  getMarketState: () -> (GameResult_10) query;
-  getParcelCohorts: (text) -> (GameResult_9) query;
-  getParcelDetails: (text) -> (GameResult_8) query;
-  getPlayerFarm: () -> (GameResult_7) query;
+  getInventory: () -> (GameResult_13) query;
+  getMarketPrices: () -> (GameResult_12) query;
+  getMarketState: () -> (GameResult_11) query;
+  getParcelCohorts: (text) -> (GameResult_10) query;
+  getParcelDetails: (text) -> (GameResult_9) query;
+  getPlayerFarm: () -> (GameResult_8) query;
   getPlayerRank: (principal) -> (opt nat) query;
-  getPlayerStats: () -> (GameResult_6) query;
+  getPlayerStats: () -> (GameResult_7) query;
   getTotalPlayers: () -> (nat) query;
-  getYearlyInsights: () -> (GameResult_5) query;
+  getYearlyInsights: () -> (GameResult_6) query;
   harvestCherries: (text) -> (GameResult_1);
   hireLabor: (text) -> (GameResult);
   initializePlayer: (text, text) -> (GameResult);
   inspectAndRepair: () -> (GameResult);
   isCallerAdmin: () -> (bool) query;
-  negotiateForwardContract: (text, nat) -> (GameResult_4);
+  negotiateForwardContract: (text, nat) -> (GameResult_5);
   plantTrees: (text, nat) -> (GameResult);
+  previewHarvest: (text) -> (GameResult_4) query;
   purchaseCropInsurance: () -> (GameResult);
   purchaseMarketForecast: () -> (GameResult_3);
   purchaseParcel: (Province, float64) -> (GameResult);
