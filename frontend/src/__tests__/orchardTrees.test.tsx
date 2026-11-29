@@ -6,7 +6,7 @@ import { render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PlantingModal } from '@/components/farm/modals/PlantingModal';
-import { parcelTreeSummary, plantingPreview, countUnharvestedParcels, calculateYieldBreakdown } from '@/lib/gameLogic';
+import { parcelTreeSummary, plantingPreview, countUnharvestedParcels, calculateYieldBreakdown, maxPlantableTrees } from '@/lib/gameLogic';
 import { addGuestCohort, getGuestCohorts, resetGuestCohorts } from '@/lib/guestCohorts';
 
 vi.mock('@/hooks/useFarm', () => ({ useStability: () => ({ data: undefined }) }));
@@ -123,5 +123,25 @@ describe('wiring', () => {
     });
     it('a guest harvest of cohort-only young trees yields 0 in the mirror', () => {
         expect(calculateYieldBreakdown(parcel({ plantedTrees: 100n, treeAge: 0n }), [], null, null, 1.0, [[0, 100]], 2).parcelYield).toBe(0);
+    });
+});
+
+describe('how many trees can be planted (the modal said 50 PLN and a fixed 200)', () => {
+    it('is the parcel capacity minus the trees there, limited by cash at 150 PLN a tree', () => {
+        // 0.5 ha holds 200 trees (400 per hectare); 50 are planted, so 150 more fit
+        expect(maxPlantableTrees(parcel() as never, 1_000_000n)).toBe(150);
+        expect(maxPlantableTrees(parcel() as never, 3_000n)).toBe(20); // 3,000 / 150
+        expect(maxPlantableTrees(parcel() as never, 149n)).toBe(0);
+        expect(maxPlantableTrees(parcel({ plantedTrees: 200n }) as never, 1_000_000n)).toBe(0); // full
+        expect(maxPlantableTrees(parcel({ plantedTrees: 250n }) as never, 1_000_000n)).toBe(0); // never negative
+        expect(maxPlantableTrees(parcel({ size: 2, plantedTrees: 0n }) as never, 1_000_000n)).toBe(800);
+    });
+    it('the planting modal states the real price and the room left, and the App uses the helper', () => {
+        render(<PlantingModal isOpen onClose={() => {}} onConfirm={async () => {}} maxTrees={150} userCash={100000n} parcel={parcel()} cohorts={[]} seasonNumber={1} infrastructure={[]} />);
+        expect(document.body.textContent).toContain('Each tree costs 150 PLN. You can plant up to 150 more trees here.');
+        expect(document.body.textContent).not.toContain('50 cash');
+        const app = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8');
+        expect(app).toContain('maxPlantableTrees(plantingParcel, stats.cash)');
+        expect(app).not.toContain('stats.cash / 50n');
     });
 });
