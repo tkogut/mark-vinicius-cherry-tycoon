@@ -22,6 +22,7 @@ vi.mock('@/hooks/useFarm', () => ({
 }));
 
 import { CompetitorsPanel } from '@/components/social/CompetitorsPanel';
+import { marketAISupplyBreakdown, MARKET_K_INIT } from '@/lib/gameLogic';
 
 /** Minimal fixture shape — only the fields CompetitorsPanel actually reads
  *  off an `AICompetitor` record. */
@@ -135,5 +136,58 @@ describe('ECON-06: Regional Output tile replaces the fabricated Market Trend til
         const { container } = renderPanel();
 
         expect(container.textContent).not.toContain('4.2%');
+    });
+});
+
+describe('ECON-21: each AI shows what it announces this season, next to its capacity', () => {
+    const ais = () => ({
+        data: [
+            makeCompetitor({ id: 'ai_marek_GL02', name: 'Marek', productionCapacity: 45_000n }),
+            makeCompetitor({ id: 'ai_kasia_NM01', name: 'Kasia', productionCapacity: 18_000n }),
+            makeCompetitor({ id: 'ai_hans_OP03', name: 'Hans', productionCapacity: 70_000n }),
+        ],
+        isLoading: false,
+    });
+    const renderWith = (season: string, seasonNumber: number, marketScaleKg?: number) =>
+        render(
+            <CompetitorsPanel playerCash={1000n} season={{ [season]: null } as never} seasonNumber={seasonNumber} marketScaleKg={marketScaleKg} />,
+            { wrapper: createAuthWrapper() },
+        );
+    const shown = (container: HTMLElement, id: string) =>
+        container.querySelector(`[data-announced="${id}"]`)?.textContent ?? '';
+
+    it('shows the announced kg of each AI, equal to the canister\'s per-AI figure (Summer 2, K 7,000: 1,590 / 673 / 2,979)', () => {
+        mocks.useCompetitors.mockReturnValue(ais());
+        const { container } = renderWith('Summer', 2);
+        expect(shown(container, 'ai_marek_GL02')).toContain('1,590 kg');
+        expect(shown(container, 'ai_kasia_NM01')).toContain('673 kg');
+        expect(shown(container, 'ai_hans_OP03')).toContain('2,979 kg');
+        // the capacity is still there, and different
+        expect(screen.getByText('45,000 kg')).toBeInTheDocument();
+    });
+
+    it('scales with the player\'s market scale', () => {
+        mocks.useCompetitors.mockReturnValue(ais());
+        const small = shown(renderWith('Summer', 2, MARKET_K_INIT).container, 'ai_hans_OP03');
+        const big = shown(renderWith('Summer', 2, 20_000).container, 'ai_hans_OP03');
+        const num = (s: string) => Number(s.replace(/[^0-9]/g, ''));
+        expect(num(big)).toBeGreaterThan(num(small));
+        expect(num(big)).toBe(marketAISupplyBreakdown({ Summer: null } as never, 2, 20_000).hans);
+    });
+
+    it('announces 0 kg in Winter, and the total tile adds the three up', () => {
+        mocks.useCompetitors.mockReturnValue(ais());
+        const winter = renderWith('Winter', 4);
+        expect(shown(winter.container, 'ai_marek_GL02')).toContain('0 kg');
+        expect(winter.container.querySelector('[data-announced-total]')?.textContent).toContain('0 kg');
+        winter.unmount();
+        const summer = renderWith('Summer', 2);
+        expect(summer.container.querySelector('[data-announced-total]')?.textContent).toContain('5,242 kg'); // 1,590 + 673 + 2,979
+    });
+
+    it('shows no announcement without a season (the old callers)', () => {
+        mocks.useCompetitors.mockReturnValue(ais());
+        const { container } = renderPanel();
+        expect(container.querySelector('[data-announced]')).toBeNull();
     });
 });
