@@ -25,6 +25,7 @@ export function ProcurementModal({ onPurchased, onClose }: ProcurementModalProps
             name: "NPK Fertilizer",
             description: "Standard industrial yield booster.",
             price: Number(market.fertilizerPrice),
+            owned: Number(farm.inventory.fertilizers),
             icon: Factory,
             color: "text-amber-500",
             bgHover: "hover:border-amber-500/50 hover:bg-amber-950/30"
@@ -34,6 +35,7 @@ export function ProcurementModal({ onPurchased, onClose }: ProcurementModalProps
             name: "Chemical Pesticide",
             description: "Aggressive pest control.",
             price: Number(market.pesticidePrice),
+            owned: Number(farm.inventory.pesticides),
             icon: FlaskConical,
             color: "text-rose-500",
             bgHover: "hover:border-rose-500/50 hover:bg-rose-950/30"
@@ -43,6 +45,7 @@ export function ProcurementModal({ onPurchased, onClose }: ProcurementModalProps
             name: "Organic Treatment",
             description: "Required for organic fertilizing. Certified safe.",
             price: Number(market.organicTreatmentPrice),
+            owned: Number(farm.inventory.organicTreatments),
             icon: Leaf,
             color: "text-emerald-500",
             bgHover: "hover:border-emerald-500/50 hover:bg-emerald-950/30"
@@ -109,6 +112,7 @@ export function ProcurementModal({ onPurchased, onClose }: ProcurementModalProps
                                         <div className="text-sm text-amber-500 uppercase tracking-wider mb-1">Market Price</div>
                                         <div className="text-xl font-mono text-emerald-400 font-bold">{supply.price} PLN</div>
                                         <div className="text-xs text-amber-100/40 mt-1 uppercase font-mono tracking-wider">Per Unit</div>
+                                        <div className="text-xs text-amber-100/70 mt-2 font-mono" data-owned={supply.id}>In stock: {supply.owned.toLocaleString('en-US')}</div>
                                     </div>
                                 </button>
                             );

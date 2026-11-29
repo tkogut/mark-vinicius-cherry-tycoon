@@ -74,6 +74,7 @@ const App = () => (
             maxCapacity={10000}
             seasonNumber={SEASON_NUMBER}
             cohortsById={cohortsById}
+            supplies={{ fertilizers: 10, pesticides: 5, organicTreatments: 8 }}
             currentPhase={gamePhase}
         />
     </div>
