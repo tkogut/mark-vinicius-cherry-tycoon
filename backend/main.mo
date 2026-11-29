@@ -410,10 +410,24 @@ actor CherryTycoon {
            return #Err(#InsufficientFunds { required = upfrontCost; available = farm.cash });
         };
 
+        // ECON-17: the upfront fee is a labour cost. It used to leave the cash without touching
+        // any report line, so the seasonal and yearly reports overstated profit by 500 / 1,500 / 3,000 PLN.
+        let updatedStats = updateSeasonalReport(farm, func(r) {
+          { r with
+            laborCosts = r.laborCosts + upfrontCost;
+            totalCosts = r.totalCosts + upfrontCost;
+            netProfit = r.netProfit - (upfrontCost : Int);
+          }
+        });
+
         let updatedFarm = {
           farm with
           cash = Int.abs((farm.cash : Int) - (upfrontCost : Int));
           hiredLabor = ?laborType;
+          statistics = { farm.statistics with
+            totalCosts = farm.statistics.totalCosts + upfrontCost;
+            seasonalReports = updatedStats.seasonalReports;
+          };
         };
 
         playerFarms.put(caller, updatedFarm);
