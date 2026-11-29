@@ -203,6 +203,20 @@ export const integratedMarketMultiplier = (soldBefore: number, quantity: number,
     return (hi * hiLen + mid + lo * loLen) / quantity;
 };
 
+/** The marginal multiplier at the player's cumulative kg `x` this season: clamp(D / (A + B + x), floor, ceiling). */
+export const marginalMarketMultiplier = (x: number, aiKg: number, baselineKg: number, demandKg: number): number =>
+    integratedMarketMultiplier(x, 0, aiKg, baselineKg, demandKg);
+
+/** Each AI's announced kg this season, for the Market Board. Spring and Winter: 0. */
+export const marketAISupplyBreakdown = (season: Season, seasonNumber: number, k: number): { marek: number; kasia: number; hans: number } => {
+    const total = AI_CAPACITY_KG.marek + AI_CAPACITY_KG.kasia + AI_CAPACITY_KG.hans;
+    return {
+        marek: aiSupplyKgFor(AI_SEEDS.marek, AI_CAPACITY_KG.marek / total, season, seasonNumber, k),
+        kasia: aiSupplyKgFor(AI_SEEDS.kasia, AI_CAPACITY_KG.kasia / total, season, seasonNumber, k),
+        hans: aiSupplyKgFor(AI_SEEDS.hans, AI_CAPACITY_KG.hans / total, season, seasonNumber, k),
+    };
+};
+
 /** What the canister's quoteSale reports for the market multiplier, minus regional saturation. */
 export const marketMultiplierFor = (season: Season, seasonNumber: number, quantityKg: number, soldBeforeKg = 0, k = MARKET_K_INIT): number =>
     integratedMarketMultiplier(soldBeforeKg, quantityKg, marketAISupplyKg(season, seasonNumber, k), marketBaselineKg(k), marketDemandKg(season, k));
