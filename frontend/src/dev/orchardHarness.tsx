@@ -33,6 +33,8 @@ const isOrganic = params.get('organic') === 'true';
 const buildingsParam = params.get('buildings') ?? '';
 const buildingsConfig = parseBuildingsParam(buildingsParam);
 // Plan 004 PR2: ?young=N makes N of each parcel's trees a cohort planted this year (not bearing yet).
+// UX-16: ?aprons=off removes the lawns and roads, so a spec can prove they change nothing else.
+const showAprons = params.get('aprons') !== 'off';
 const youngTrees = Math.min(plantedTrees, Number(params.get('young') ?? 0));
 
 /** Mock parcel matching the shape ImperialOrchard reads (id/size/plantedTrees/soil). */
@@ -76,6 +78,7 @@ const App = () => (
             cohortsById={cohortsById}
             supplies={{ fertilizers: 10, pesticides: 5, organicTreatments: 8 }}
             currentPhase={gamePhase}
+            showAprons={showAprons}
         />
     </div>
 );

@@ -26,13 +26,17 @@ Format: `### <short rule>` / **Was:** what I believed / **Actually:** what was t
 
 ### Do not relay a recorded finding as if freshly checked
 
-**Was:** repeated "Track B does not compile (EOP-01)" from notes across several sessions.
-**Actually:** true, but I had not run it. When I finally did (`moc --check`), it gave the specific errors — `duplicate field name activeInsurance` at line 261, contract type errors at 1591 — which are what actually make a fix plannable. And re-checking surfaced something bigger the notes never had: `deploy-mainnet.yml` deploys `backend_mainnet`, a canister that is not in `dfx.json` at all.
-**Rule:** when a claim is load-bearing for a decision, re-verify it and say you did. State recorded-but-unverified claims as recorded.
+**Rule:** when a claim is load-bearing for a decision, re-verify it and say you did. State recorded-but-unverified claims as recorded. Full story (Track B's errors, run at last): `docs/lessons-archive.md`.
 
 ### A passing component test does not show a bar you can see (09-04)
 
 **Rule:** any new visual primitive gets one look in a real browser at 0%, at a full value, and at 768 px before the PR is called ready. A bounded meter's track needs its own outline or a surface it contrasts with. Full story (invisible tracks, a clipped title): `docs/lessons-archive.md`.
+
+### A subagent's "verified" is a claim; measure the pixels yourself (UX-16)
+
+**Was:** relayed four rounds of an agent's report ("6 px of lawn clear of the road", "no sprite touches a road") after reading one screenshot each time. The owner found a Warehouse half painted over by the lawn and two buildings on the road.
+**Actually:** the lawn was z -2 and a north-west building z -179 (negative y). The clearance came from a geometric model that disagreed with the sprites, and the pixel check mixed two pages with different layouts. Measured on the same viewport: 44% of the Warehouse hidden, 159 and 937 px of sprites on the road.
+**Rule:** for a visual result, measure the rendered pixels (sprite mask from with/without screenshots, same page and viewport) before saying it is fine, and break the guard to see it fail. Ground layers sit below every entity: z is `sector*100000 + round(y*10)` and y can be negative.
 
 ## Tooling traps
 
@@ -175,17 +179,13 @@ Format: `### <short rule>` / **Was:** what I believed / **Actually:** what was t
 
 ### Check the setup step succeeded before comparing two runs
 
-**Was:** to test that purchase order no longer matters, bought a Golden Harvester and a Tractor in both orders and compared the harvests.
-**Actually:** the Tractor purchase was refused (`BankruptcyRisk`) in both runs, and the weather differed between them. The numbers (7 937, 5 279) looked like a result and meant nothing.
-**Rule:** an experiment script prints the outcome of every setup call, and pins every input that is not the variable (here: weather forced Sunny/mitigated, only purchases that are affordable). Then compare.
+**Rule:** an experiment script prints the outcome of every setup call, and pins every input that is not the variable (here: weather forced Sunny/mitigated, only purchases that are affordable). Then compare. Full story: `docs/lessons-archive.md`.
 
 
 
 ### A pixel assertion measured on one machine is a claim about that machine's font
 
-**Was:** the picker's e2e asserted "label on one line, menu under 260px", and passed on the machine it was written on.
-**Actually:** `system-ui` is a narrow font on macOS/Windows and DejaVu Sans on Linux. The 34-character label needed ~219px on Linux and ~197px was available, so it wrapped. CI and a Linux dev box both failed for 3 days and the nightly run went red every night; nobody looked because the failure looked environmental.
-**Rule:** when a layout test fails only off the author's OS, measure the real widths before calling it flaky (a throwaway spec that prints `getBoundingClientRect` is enough). Fix the component to have headroom for the widest common fallback font; do not loosen the test to the point it stops guarding.
+**Rule:** when a layout test fails only off the author's OS, measure the real widths before calling it flaky (a throwaway spec that prints `getBoundingClientRect` is enough). Fix the component to have headroom for the widest common fallback font; do not loosen the test to the point it stops guarding. Full story: `docs/lessons-archive.md`.
 
 ### Reversing a locked decision means finding every place that encodes it
 

@@ -514,3 +514,338 @@ test.describe('owned buildings (UX-14)', () => {
         expect(pe).toEqual(['none', 'none', 'none', 'none']);
     });
 });
+
+// UX-16: lawns and access roads on the OUTER edges of every parcel. Each apron is a canvas carrying
+// data-apron (edge), data-apron-sector, data-apron-kind (lawn | spur) and data-apron-season; they
+// are selected by those attributes, not by canvas size.
+test.describe('orchard aprons: lawns and access roads (UX-16)', () => {
+    const ALL = 'warehouse:1,coldStorage:1,processingPlant:1,socialFacilities:1';
+    const lawns = (page: Page) => page.locator('canvas[data-apron-kind="lawn"]');
+    const spurs = (page: Page) => page.locator('canvas[data-apron-kind="spur"]');
+    const open = async (page: Page, params: Record<string, string | number> = {}) => {
+        await openOrchard(page, { trees: 60, ...params });
+        await expect(lawns(page).first()).toBeAttached();
+    };
+    const edgeSet = (page: Page, kind: 'lawn' | 'spur' = 'lawn') =>
+        page.locator(`canvas[data-apron-kind="${kind}"]`).evaluateAll((els) =>
+            els.map((e) => `${e.getAttribute('data-apron-sector')}:${e.getAttribute('data-apron')}`).sort());
+
+    test('one parcel: all four edges get a lawn and a spur, none of it clickable', async ({ page }) => {
+        await open(page, { sectors: 1 });
+        expect(await edgeSet(page)).toEqual(['0:NE', '0:NW', '0:SE', '0:SW']);
+        expect(await edgeSet(page, 'spur')).toEqual(['0:NE', '0:NW', '0:SE', '0:SW']);
+        const pe = await page.locator('canvas[data-apron]').evaluateAll((els) => els.map((e) => getComputedStyle(e).pointerEvents));
+        expect(pe).toEqual(Array(8).fill('none'));
+    });
+
+    test('only OUTER edges: a shared edge has no apron, on either parcel', async ({ page }) => {
+        await open(page, { sectors: 2 });
+        // sector 1 is up-right of sector 0: they share 0:NE and 1:SW
+        expect(await edgeSet(page)).toEqual(['0:NW', '0:SE', '0:SW', '1:NE', '1:NW', '1:SE'].sort());
+        await open(page, { sectors: 4 });
+        expect(await edgeSet(page)).toEqual(['0:NW', '0:SW', '1:NE', '1:NW', '2:SE', '2:SW', '3:NE', '3:SE']);
+        expect(await edgeSet(page, 'spur')).toEqual(await edgeSet(page));
+    });
+
+    test('adding a parcel takes the apron off the edge that is now shared', async ({ page }) => {
+        await open(page, { sectors: 1 });
+        expect(await edgeSet(page)).toContain('0:NE');
+        await open(page, { sectors: 2 });
+        expect(await edgeSet(page)).not.toContain('0:NE');
+        expect(await edgeSet(page)).not.toContain('1:SW');
+    });
+
+    test('the lawns cover every building slot (grass under the anchor of all four buildings, at 4 parcels too)', async ({ page }) => {
+        for (const sectors of [1, 4]) {
+            await open(page, { sectors, buildings: ALL, season: 'Summer' });
+            await expect.poll(() => page.locator('img[data-building]').evaluateAll((els) => els.every((e) => (e as HTMLImageElement).complete))).toBe(true);
+            const probes = await page.evaluate(() => {
+                const canvases = Array.from(document.querySelectorAll<HTMLCanvasElement>('canvas[data-apron-kind="lawn"]'));
+                return Array.from(document.querySelectorAll<HTMLImageElement>('img[data-building]')).map((img) => {
+                    const r = img.getBoundingClientRect();
+                    const x = r.left + r.width / 2, y = r.bottom - 2; // the anchor: bottom centre, on the ground
+                    for (const c of canvases) {
+                        const b = c.getBoundingClientRect();
+                        if (x < b.left || x > b.right || y < b.top || y > b.bottom) continue;
+                        // the mean of a 9x9 patch, so a single grass tuft or flower under the anchor cannot decide it
+                        const cx = Math.round((x - b.left) * c.width / b.width), cy = Math.round((y - b.top) * c.height / b.height);
+                        const d = c.getContext('2d')!.getImageData(cx - 4, cy - 4, 9, 9).data;
+                        const sum = [0, 0, 0]; let n = 0;
+                        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { sum[0] += d[i]; sum[1] += d[i + 1]; sum[2] += d[i + 2]; n++; }
+                        if (n > 60) return { building: img.dataset.building, rgb: sum.map((v) => v / n) };
+                    }
+                    return { building: img.dataset.building, rgb: null };
+                });
+            });
+            expect(probes).toHaveLength(4);
+            for (const p of probes) {
+                expect(p.rgb, `${p.building} (${sectors} parcels) stands on no lawn`).not.toBeNull();
+                const [r, g, b] = p.rgb!;
+                expect(g, `${p.building}: lawn is green, not road`).toBeGreaterThan(r);
+                expect(g).toBeGreaterThan(b);
+            }
+        }
+    });
+
+    test('each season has its own lawn: different between seasons, snow in winter', async ({ page }) => {
+        const shots: Record<string, { data: string; light: number }> = {};
+        for (const season of ['Spring', 'Summer', 'Autumn', 'Winter']) {
+            await open(page, { sectors: 1, season });
+            const sw = page.locator('canvas[data-apron-kind="lawn"][data-apron="SW"]');
+            await expect(sw).toHaveCount(1);
+            shots[season] = await sw.evaluate((c: HTMLCanvasElement) => {
+                const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+                let sum = 0, n = 0;
+                for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { sum += d[i] + d[i + 1] + d[i + 2]; n++; }
+                return { data: c.toDataURL(), light: sum / n / 3 };
+            });
+        }
+        expect(new Set(Object.values(shots).map((s) => s.data)).size).toBe(4);
+        expect(shots.Winter.light).toBeGreaterThan(shots.Summer.light + 60); // snow
+        await open(page, { sectors: 1, season: 'Spring' });
+        await expect(lawns(page).first()).toHaveAttribute('data-apron-season', 'Awakening');
+        await open(page, { sectors: 1, season: 'Winter' });
+        await expect(lawns(page).first()).toHaveAttribute('data-apron-season', 'Dormancy');
+    });
+
+    test('aprons are ground: below the soil tiles, below the buildings, and never change any other z-order', async ({ page }) => {
+        const snapshot = () => page.evaluate(() => {
+            const z = (e: Element) => getComputedStyle(e).zIndex;
+            return {
+                tiles: Array.from(document.querySelectorAll('canvas[width="96"][height="48"]')).map((c) => z(c.parentElement!)),
+                // the depth key lives on the wrapper div the entity loop puts around each tree
+                trees: Array.from(document.querySelectorAll('canvas[width="110"][height="120"]')).map((c) => (c.closest('div[style*="z-index"]') as HTMLElement | null)?.style.zIndex ?? 'none'),
+                buildings: Array.from(document.querySelectorAll('img[data-building]')).map((e) => `${(e as HTMLElement).dataset.building}:${z(e)}`),
+                // DOM order of everything that is not an apron, to catch a re-sort
+                order: Array.from(document.querySelectorAll('[data-parcel-id], img[data-building], canvas[width="110"]')).map((e) => e.tagName + (e.getAttribute('data-parcel-id') ?? e.getAttribute('data-building') ?? '')),
+            };
+        });
+        const world = { sectors: 2, trees: 60, buildings: ALL };
+        await openOrchard(page, { ...world, aprons: 'off' });
+        await expect(page.locator('canvas[data-apron]')).toHaveCount(0);
+        const without = await snapshot();
+        expect(without.trees.length).toBeGreaterThan(0);
+        expect(without.trees.every((t) => t !== 'none' && t !== '')).toBe(true);
+        await open(page, world);
+        const withAprons = await snapshot();
+        expect(withAprons).toEqual(without);
+
+        const lawnZ = await lawns(page).evaluateAll((els) => els.map((e) => Number(getComputedStyle(e).zIndex)));
+        expect(lawnZ.length).toBeGreaterThan(0);
+        for (const z of lawnZ) expect(z).toBe(-1_000_003); // GROUND_Z.lawn: below every entity, including buildings with a negative y
+        for (const t of withAprons.tiles) expect(Number(t)).toBe(0);
+        // the spur lies over the soil it enters, but under every tree and building
+        const spurZ = await spurs(page).evaluateAll((els) => els.map((e) => Number(getComputedStyle(e).zIndex)));
+        for (const z of spurZ) expect(z).toBe(-1_000_001); // GROUND_Z.spur
+    });
+
+    test('an apron never intercepts a click: nothing at a point inside a lawn resolves to the apron, and tiles still select', async ({ page }) => {
+        await open(page, { sectors: 1, buildings: ALL });
+        const hit = await lawns(page).evaluateAll((els) => els.map((c) => {
+            const b = c.getBoundingClientRect();
+            const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+            return !!top && (top as HTMLElement).hasAttribute('data-apron');
+        }));
+        expect(hit.every((h) => h === false)).toBe(true);
+        await openRingOnTile(page, 12);
+    });
+
+    test('the spur sits in the middle of the edge: it covers the tile the bridges cross at', async ({ page }) => {
+        await open(page, { sectors: 1 });
+        // Tile (row 2, col 0) is the NW crossing tile. Tiles are in depth order in the DOM, not row-major, so
+        // find it geometrically: tile (0,0) is the topmost, and (2,0) lies two tile-rows down-left of it.
+        const boxes = (await tiles(page).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })));
+        const top = boxes.reduce((a, b) => (b.y < a.y ? b : a));
+        const tile = boxes.find((b) => Math.abs(b.x - (top.x - top.width)) < 2 && Math.abs(b.y - (top.y + top.height)) < 2) ?? null;
+        const spur = await page.locator('canvas[data-apron-kind="spur"][data-apron="NW"]').boundingBox();
+        expect(tile).not.toBeNull();
+        expect(spur).not.toBeNull();
+        const tx = tile!.x + tile!.width / 2, ty = tile!.y + tile!.height / 2;
+        expect(tx).toBeGreaterThan(spur!.x);
+        expect(tx).toBeLessThan(spur!.x + spur!.width);
+        expect(ty).toBeGreaterThan(spur!.y);
+        expect(ty).toBeLessThan(spur!.y + spur!.height);
+    });
+    // ---- owner feedback: the roads turn, connect, and lead to the buildings --------------------------------
+
+    const roads = (page: Page) => page.locator('canvas[data-roads]');
+    const pieceCounts = async (page: Page) => {
+        const kinds = ((await roads(page).getAttribute('data-road-pieces')) ?? '').split(',').filter(Boolean);
+        const count = (k: string) => kinds.filter((x) => x === k).length;
+        return { road: count('road'), corner: count('corner'), junction: count('junction'), building: count('building') };
+    };
+
+    test('the roads are one network: a turn piece at every outer corner, a junction at every concave pocket', async ({ page }) => {
+        // [parcels, outer edges (= straight roads), convex corners, concave junction squares]
+        for (const [sectors, edges, corner, junction] of [[1, 4, 4, 0], [2, 6, 4, 0], [3, 8, 5, 2], [4, 8, 4, 0]]) {
+            await open(page, { sectors, season: 'Summer' });
+            await expect(roads(page)).toHaveCount(1);
+            expect(await pieceCounts(page), `${sectors} parcels`).toEqual({ road: edges, corner, junction, building: 0 });
+        }
+    });
+
+    test('one parcel: gravel runs round all four corners, so the four roads close into a ring', async ({ page }) => {
+        await open(page, { sectors: 1, season: 'Summer' });
+        const probes = await page.evaluate(() => {
+            const tiles = Array.from(document.querySelectorAll<HTMLCanvasElement>('canvas[width="96"][height="48"]')).map((c) => c.getBoundingClientRect());
+            const z = tiles[0].width / 96;
+            const top = tiles.reduce((a, b) => (b.top < a.top ? b : a)), bottom = tiles.reduce((a, b) => (b.bottom > a.bottom ? b : a));
+            const left = tiles.reduce((a, b) => (b.left < a.left ? b : a)), right = tiles.reduce((a, b) => (b.right > a.right ? b : a));
+            // the grid's four vertices; the corner of the road lies 0.45 tile beyond each, in both axes
+            const pts = {
+                north: { x: top.left + top.width / 2, y: top.top - 0.9 * 24 * z },
+                east: { x: right.right + 0.9 * 48 * z, y: right.top + right.height / 2 },
+                south: { x: bottom.left + bottom.width / 2, y: bottom.bottom + 0.9 * 24 * z },
+                west: { x: left.left - 0.9 * 48 * z, y: left.top + left.height / 2 },
+            };
+            const c = document.querySelector<HTMLCanvasElement>('canvas[data-roads]')!;
+            const b = c.getBoundingClientRect();
+            const out: Record<string, number[] | null> = {};
+            for (const [name, p] of Object.entries(pts)) {
+                const d = c.getContext('2d')!.getImageData(Math.round((p.x - b.left) * c.width / b.width), Math.round((p.y - b.top) * c.height / b.height), 1, 1).data;
+                out[name] = d[3] > 200 ? [d[0], d[1], d[2]] : null;
+            }
+            return out;
+        });
+        for (const [corner, rgb] of Object.entries(probes)) {
+            expect(rgb, `no road at the ${corner} corner`).not.toBeNull();
+            expect(rgb![0], `${corner} corner is gravel, not grass`).toBeGreaterThan(rgb![1]);
+        }
+    });
+
+    test('spurs lead to OWNED buildings only, straight from the orchard-side road to the base of each sprite', async ({ page }) => {
+        await open(page, { sectors: 1, season: 'Summer' });
+        expect(await roads(page).getAttribute('data-road-buildings')).toBe('');
+        expect((await pieceCounts(page)).building).toBe(0);
+
+        await open(page, { sectors: 1, season: 'Summer', buildings: 'coldStorage:1' });
+        expect(await roads(page).getAttribute('data-road-buildings')).toBe('coldStorage');
+
+        await open(page, { sectors: 1, season: 'Summer', buildings: ALL });
+        await expect(page.locator('img[data-building]')).toHaveCount(4);
+        expect(await roads(page).getAttribute('data-road-buildings')).toBe('warehouse,coldStorage,processingPlant,socialFacilities');
+        // Each spur runs from the road on the ORCHARD side to the building's base and stops at its anchor
+        // (bottom centre of the sprite): gravel just on the road side of the anchor, nothing just beyond it.
+        const probes = await page.evaluate(() => {
+            const c = document.querySelector<HTMLCanvasElement>('canvas[data-roads]')!;
+            const b = c.getBoundingClientRect();
+            const px = (x: number, y: number) => {
+                const d = c.getContext('2d')!.getImageData(Math.round((x - b.left) * c.width / b.width), Math.round((y - b.top) * c.height / b.height), 1, 1).data;
+                return d[3] > 200 ? [d[0], d[1], d[2]] : null;
+            };
+            return Array.from(document.querySelectorAll<HTMLImageElement>('img[data-building]')).map((img) => {
+                const r = img.getBoundingClientRect();
+                const z = r.width / 134.4; // the sprite is 1.4 tiles wide
+                const ax = r.left + r.width / 2, ay = r.bottom;
+                // north-west buildings are reached from the +col side, south-west ones from the -row side
+                const nw = img.dataset.building === 'warehouse' || img.dataset.building === 'coldStorage';
+                const dir = nw ? { x: 48 * z, y: 24 * z } : { x: 48 * z, y: -24 * z };
+                return {
+                    building: img.dataset.building,
+                    toward: px(ax + 0.35 * dir.x, ay + 0.35 * dir.y),
+                    beyond: px(ax - 0.5 * dir.x, ay - 0.5 * dir.y),
+                };
+            });
+        });
+        for (const d of probes) {
+            expect(d.toward, `no gravel between ${d.building} and the road`).not.toBeNull();
+            expect(d.toward![0], `${d.building}: the link is gravel`).toBeGreaterThan(d.toward![1]);
+            expect(d.beyond, `${d.building}: the spur runs past the building`).toBeNull();
+        }
+    });
+
+    test('roads and building spurs are ground too: below everything, pointer-events none', async ({ page }) => {
+        await open(page, { sectors: 3, buildings: ALL });
+        const info = await roads(page).evaluate((e) => ({ z: Number(getComputedStyle(e).zIndex), pe: getComputedStyle(e).pointerEvents }));
+        expect(info.z).toBe(-1_000_002); // GROUND_Z.roads
+        expect(info.pe).toBe('none');
+        const lawnZ = await lawns(page).evaluateAll((els) => els.map((e) => Number(getComputedStyle(e).zIndex)));
+        for (const z of lawnZ) expect(z, 'the roads lie above the lawns').toBeLessThan(info.z);
+    });
+    // The clearance and visibility of the buildings are MEASURED ON RENDERED PIXELS, in one page and one
+    // viewport. Two earlier gates were wrong: a geometric footprint model said 6 px of clearance at row 7.5
+    // while the sprites sat on the road (0 px), and a pixel check mixed two pages with different layouts.
+    //   A = buildings + aprons      B = aprons only (the ring road alone: spurs exist only for owned buildings)
+    //   C = buildings, no aprons    D = nothing
+    // sprite pixels = |C - D|; hidden = sprite pixels where A looks like B (the lawn or road is painted over
+    // the building); on-road = sprite pixels lying on a ring-road pixel of B; gap = nearest ring-road pixel.
+    test('buildings stand on the lawn: none is painted over by the ground, none stands on the road', async ({ page }) => {
+        test.setTimeout(120_000);
+        const BUILDINGS = ['warehouse', 'coldStorage', 'processingPlant', 'socialFacilities'];
+        for (const sectors of [1, 4]) {
+            const grab = async (params: Record<string, string | number>) => {
+                await openOrchard(page, { sectors, trees: 140, season: 'Summer', ...params });
+                await expect.poll(() => page.locator('img[data-building]').evaluateAll((els) => els.every((e) => (e as HTMLImageElement).complete))).toBe(true);
+                await page.waitForTimeout(1500);
+                return (await page.screenshot()).toString('base64');
+            };
+            const A = await grab({ buildings: ALL });
+            const rects = await page.locator('img[data-building]').evaluateAll((els) => els.map((e) => {
+                const r = e.getBoundingClientRect();
+                return { name: (e as HTMLElement).dataset.building!, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+            }));
+            const B = await grab({});
+            const C = await grab({ buildings: ALL, aprons: 'off' });
+            const D = await grab({ aprons: 'off' });
+            const metrics = await page.evaluate(async ({ A, B, C, D, rects }) => {
+                const load = async (b64: string) => {
+                    const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob();
+                    const bmp = await createImageBitmap(blob);
+                    const cv = document.createElement('canvas'); cv.width = bmp.width; cv.height = bmp.height;
+                    const ctx = cv.getContext('2d')!; ctx.drawImage(bmp, 0, 0);
+                    return { w: bmp.width, h: bmp.height, d: ctx.getImageData(0, 0, bmp.width, bmp.height).data };
+                };
+                const [a, b, c, d] = await Promise.all([A, B, C, D].map(load));
+                const W = a.w, H = a.h;
+                const isRoad = (i: number) => {
+                    const r = b.d[i], g = b.d[i + 1], bl = b.d[i + 2];
+                    return r > 165 && r < 215 && g > 145 && g < 195 && bl > 105 && bl < 165 && (r - bl) > 35 && (r - bl) < 75 && Math.abs(r - g) < 30;
+                };
+                return rects.map(({ name, x, y, w, h }) => {
+                    const pad = 60;
+                    const x0 = Math.max(0, x - pad), y0 = Math.max(0, y - pad), x1 = Math.min(W, x + w + pad), y1 = Math.min(H, y + h + pad);
+                    const sprite: [number, number][] = [];
+                    for (let yy = Math.max(0, y); yy < Math.min(H, y + h); yy++) for (let xx = Math.max(0, x); xx < Math.min(W, x + w); xx++) {
+                        const i = (yy * W + xx) * 4;
+                        if (Math.abs(c.d[i] - d.d[i]) + Math.abs(c.d[i + 1] - d.d[i + 1]) + Math.abs(c.d[i + 2] - d.d[i + 2]) > 90) sprite.push([xx, yy]);
+                    }
+                    let hidden = 0, onRoad = 0;
+                    for (const [xx, yy] of sprite) {
+                        const i = (yy * W + xx) * 4;
+                        if (Math.abs(a.d[i] - b.d[i]) + Math.abs(a.d[i + 1] - b.d[i + 1]) + Math.abs(a.d[i + 2] - b.d[i + 2]) < 25) hidden++;
+                        if (isRoad(i)) onRoad++;
+                    }
+                    // distance transform (two-pass chamfer, 3-4) over the padded window: nearest ring-road pixel
+                    const ww = x1 - x0, hh = y1 - y0, INF = 1e9, dist = new Float32Array(ww * hh).fill(INF);
+                    for (let yy = 0; yy < hh; yy++) for (let xx = 0; xx < ww; xx++) if (isRoad(((y0 + yy) * W + (x0 + xx)) * 4)) dist[yy * ww + xx] = 0;
+                    for (let yy = 0; yy < hh; yy++) for (let xx = 0; xx < ww; xx++) {
+                        const k = yy * ww + xx; let v = dist[k];
+                        if (xx > 0) v = Math.min(v, dist[k - 1] + 1);
+                        if (yy > 0) v = Math.min(v, dist[k - ww] + 1);
+                        if (xx > 0 && yy > 0) v = Math.min(v, dist[k - ww - 1] + 1.41);
+                        if (xx < ww - 1 && yy > 0) v = Math.min(v, dist[k - ww + 1] + 1.41);
+                        dist[k] = v;
+                    }
+                    for (let yy = hh - 1; yy >= 0; yy--) for (let xx = ww - 1; xx >= 0; xx--) {
+                        const k = yy * ww + xx; let v = dist[k];
+                        if (xx < ww - 1) v = Math.min(v, dist[k + 1] + 1);
+                        if (yy < hh - 1) v = Math.min(v, dist[k + ww] + 1);
+                        if (xx < ww - 1 && yy < hh - 1) v = Math.min(v, dist[k + ww + 1] + 1.41);
+                        if (xx > 0 && yy < hh - 1) v = Math.min(v, dist[k + ww - 1] + 1.41);
+                        dist[k] = v;
+                    }
+                    let gap = Infinity;
+                    for (const [xx, yy] of sprite) gap = Math.min(gap, dist[(yy - y0) * ww + (xx - x0)]);
+                    return { name, sprite: sprite.length, hiddenPct: sprite.length ? (100 * hidden) / sprite.length : 0, onRoad, gap };
+                });
+            }, { A, B, C, D, rects });
+            expect(metrics.map((m) => m.name).sort(), `${sectors} parcels`).toEqual([...BUILDINGS].sort());
+            for (const m of metrics) {
+                expect(m.sprite, `${m.name} (${sectors} parcels) has sprite pixels`).toBeGreaterThan(3000);
+                expect(m.hiddenPct, `${m.name} (${sectors} parcels): ${m.hiddenPct.toFixed(1)}% of the sprite is painted over by the ground`).toBeLessThan(10);
+                expect(m.onRoad, `${m.name} (${sectors} parcels): ${m.onRoad} sprite pixels stand on the ring road`).toBeLessThanOrEqual(20);
+                expect(m.gap, `${m.name} (${sectors} parcels): ${m.gap.toFixed(1)} px of lawn between sprite and road`).toBeGreaterThanOrEqual(8);
+            }
+        }
+    });
+});

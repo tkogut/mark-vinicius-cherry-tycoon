@@ -194,6 +194,7 @@ The user delegated these to an independent Opus review in their own words ("zdec
 | 5 | 09-05 | orchard lighting, particle layer | user merges |
 | 6 | 09-08 | machine phases | user merges |
 | 7 | 09-09 | building slots (UX-14) | **built 2026-11-29, PR open, awaiting Playground check and merge**; built before 09-05/07/08, so the entity loop in `ImperialOrchard.tsx` may conflict with them |
+| 7b | UX-16 aprons | lawns and access roads on the outer edges of every parcel, **built 2026-11-29, PR stacked on the 09-09 PR (base `feat/ux-14-orchard-buildings`), awaiting merge**; touches the entity loop and the render switch in `ImperialOrchard.tsx` like 09-09 |
 | 8 | 09-10 | building mode in the dock | user merges |
 | 9 | `docs/phase9-close` | verification and bookkeeping; no version bump (v1.0 is not closing) | user merges |
 
