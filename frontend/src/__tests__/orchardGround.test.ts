@@ -3,6 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+    buildingFootprint, roadBandPolygons, footprintClearance, ROAD_CLEARANCE_PX, SPRITE_WIDTH_PX,
     orchardGround, outerEdges, roadPieces, absoluteRect, rectContains as inRect, requiredDepth, rectContains, rectCorners,
     SECTOR_GAP_TILES, ROAD_OVERLAP, LAWN_DEPTH, SPUR_TILE, GRID_MIN, GRID_MAX,
     type ApronEdge,
@@ -106,8 +107,8 @@ describe('apron geometry (UX-16)', () => {
             expect(g.aprons.some((a) => rectContains(a.lawn, s)), `slot ${JSON.stringify(s)}`).toBe(true);
         }
         // slot positions are the UX-14 ones
-        expect(BUILDING_SLOT_TILES.warehouse).toEqual({ row: 0.5, col: -1.5 });
-        expect(BUILDING_SLOT_TILES.processingPlant).toEqual({ row: 7, col: 0.5 });
+        expect(BUILDING_SLOT_TILES.warehouse).toEqual({ row: 0.5, col: -2.25 });
+        expect(BUILDING_SLOT_TILES.processingPlant).toEqual({ row: 7.5, col: 0.5 });
     });
 
     it('the road never runs under a building slot', () => {
@@ -117,7 +118,7 @@ describe('apron geometry (UX-16)', () => {
 
     it('slots only deepen the lawn of the sector that draws the buildings', () => {
         const g = ground(4);
-        expect(g[0].aprons.find((a) => a.edge === 'SW')!.depth).toBe(3);
+        expect(g[0].aprons.find((a) => a.edge === 'SW')!.depth).toBe(4);
         expect(g[2].aprons.find((a) => a.edge === 'SW')!.depth).toBe(LAWN_DEPTH);
         expect(requiredDepth('NE', slots)).toBe(LAWN_DEPTH);
     });
@@ -268,13 +269,40 @@ describe('road network (UX-16)', () => {
         }
     });
 
-    it('the south-west buildings sit one tile toward the north-east (-row) from where they were, on the lawn, clear of the road', () => {
-        expect(BUILDING_SLOT_TILES.processingPlant).toEqual({ row: 7, col: 0.5 });
-        expect(BUILDING_SLOT_TILES.socialFacilities).toEqual({ row: 7, col: 4 });
+    it('the south-west buildings sit half a tile back from the road (row 7.5), on the lawn, clear of the road', () => {
+        expect(BUILDING_SLOT_TILES.processingPlant).toEqual({ row: 7.5, col: 0.5 });
+        expect(BUILDING_SLOT_TILES.socialFacilities).toEqual({ row: 7.5, col: 4 });
         const sw = ground(1)[0].aprons.find((a) => a.edge === 'SW')!;
         for (const t of [BUILDING_SLOT_TILES.processingPlant, BUILDING_SLOT_TILES.socialFacilities]) {
             expect(inRect(sw.lawn, t)).toBe(true);
             expect(inRect(sw.road, t)).toBe(false);
         }
+    });
+});
+
+describe('buildings stand clear of the road (UX-16)', () => {
+    const band = (n: number) => roadBandPolygons(roadPieces(ground(n)), (sector, p) => projectToIso(p.row, p.col, sector));
+    const anchors = () => Object.entries(BUILDING_SLOT_TILES).map(([k, t]) => [k, projectToIso(t.row, t.col, 0)] as const);
+
+    it('the footprint is as wide as the sprite is drawn (1.4 tiles of 96 px)', () => {
+        expect(SPRITE_WIDTH_PX).toBeCloseTo(1.4 * 96, 6);
+        const f = buildingFootprint({ x: 100, y: 200 });
+        expect(Math.max(...f.map((p) => p.x)) - Math.min(...f.map((p) => p.x))).toBeCloseTo(SPRITE_WIDTH_PX, 6);
+        expect(Math.max(...f.map((p) => p.y))).toBe(200);
+    });
+
+    it('EVERY building, with 1, 2, 3 and 4 parcels, keeps at least 6 px of lawn between its base and the road kerb', () => {
+        for (const n of [1, 2, 3, 4]) {
+            for (const [name, anchor] of anchors()) {
+                const gap = footprintClearance(anchor, band(n));
+                expect(gap, `${name} with ${n} parcels: ${gap.toFixed(1)} px`).toBeGreaterThanOrEqual(ROAD_CLEARANCE_PX);
+            }
+        }
+    });
+
+    it('the rule has teeth: the south-west pair half a tile nearer the road (row 7), or the north-west pair at col -1.5, fail it', () => {
+        const sw = projectToIso(7, 0.5, 0), nw = projectToIso(0.5, -1.5, 0);
+        expect(footprintClearance(sw, band(1))).toBeLessThan(ROAD_CLEARANCE_PX);
+        expect(footprintClearance(nw, band(1))).toBeLessThan(ROAD_CLEARANCE_PX);
     });
 });

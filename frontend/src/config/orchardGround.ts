@@ -338,3 +338,59 @@ export function absoluteRect(p: { sector: number; rect: TileRect }, cells: reado
     const o = sectorOffsetTiles(cells[p.sector]);
     return { r0: p.rect.r0 + o.row, r1: p.rect.r1 + o.row, c0: p.rect.c0 + o.col, c1: p.rect.c1 + o.col };
 }
+
+// ---- Buildings must not stand on the road (UX-16, owner: "the buildings slightly overlap the roads") ----
+
+/** A point in world pixels (the plane `projectToIso` returns, before any zoom). */
+export interface Pt { x: number; y: number }
+
+/** The sprite is BUILDING_WIDTH_IN_TILES (1.4) tiles wide; TILE_W is 96 (pinned in the test). */
+export const SPRITE_WIDTH_PX = 134.4;
+/**
+ * The part of a sprite that reads as its base: the lowest half of the art (hedges, plinth, conveyor), about 66 px of the
+ * 126 to 138 px tall sprites. The sprite rises above the anchor, so it is the lower part that sits on the ground. Checked
+ * against the pixels of the real sprites (e2e: no opaque pixel of the lower half comes within 6 px of the ring road).
+ */
+export const BUILDING_BASE_BAND_PX = 66;
+/** Lawn that must stay visible between a sprite's base and the road's kerb, in world px. */
+export const ROAD_CLEARANCE_PX = 6;
+/** The kerb is drawn 0.07 tile outside the gravel. */
+export const KERB_TILES = 0.07;
+
+/** The screen footprint of a sprite standing at `anchor` (bottom centre): its full width by its base band. */
+export const buildingFootprint = (anchor: Pt): Pt[] => [
+    { x: anchor.x - SPRITE_WIDTH_PX / 2, y: anchor.y - BUILDING_BASE_BAND_PX },
+    { x: anchor.x + SPRITE_WIDTH_PX / 2, y: anchor.y - BUILDING_BASE_BAND_PX },
+    { x: anchor.x + SPRITE_WIDTH_PX / 2, y: anchor.y },
+    { x: anchor.x - SPRITE_WIDTH_PX / 2, y: anchor.y },
+];
+
+/** The road band, as screen polygons: every road, corner and junction piece (not the building spurs) plus its kerb. */
+export function roadBandPolygons(pieces: readonly RoadPiece[], project: (sector: number, p: TilePoint) => Pt): Pt[][] {
+    return pieces.filter((p) => p.kind !== 'building').map((p) => rectCorners({
+        r0: p.rect.r0 - KERB_TILES, r1: p.rect.r1 + KERB_TILES, c0: p.rect.c0 - KERB_TILES, c1: p.rect.c1 + KERB_TILES,
+    }).map((q) => project(p.sector, q)));
+}
+
+/** Separation of two convex polygons: the largest gap along any edge normal (negative: they overlap). A lower bound on their distance. */
+export function polygonGap(a: readonly Pt[], b: readonly Pt[]): number {
+    let best = -Infinity;
+    for (const poly of [a, b]) {
+        for (let i = 0; i < poly.length; i++) {
+            const p = poly[i], q = poly[(i + 1) % poly.length];
+            const len = Math.hypot(q.x - p.x, q.y - p.y);
+            const nx = -(q.y - p.y) / len, ny = (q.x - p.x) / len;
+            const range = (pts: readonly Pt[]) => {
+                const v = pts.map((t) => t.x * nx + t.y * ny);
+                return [Math.min(...v), Math.max(...v)];
+            };
+            const [a0, a1] = range(a), [b0, b1] = range(b);
+            best = Math.max(best, Math.max(b0 - a1, a0 - b1));
+        }
+    }
+    return best;
+}
+
+/** How much lawn lies between a building's base and the nearest road piece, in world px (>= ROAD_CLEARANCE_PX is the rule). */
+export const footprintClearance = (anchor: Pt, band: readonly (readonly Pt[])[]): number =>
+    Math.min(...band.map((poly) => polygonGap(buildingFootprint(anchor), poly)));

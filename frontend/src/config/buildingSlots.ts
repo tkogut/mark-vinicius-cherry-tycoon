@@ -47,14 +47,16 @@ export const BUILDING_SLOTS: readonly BuildingSlotKey[] = [
  * one tile.
  */
 export const BUILDING_SLOT_TILES: Record<BuildingSlotKey, { row: number; col: number }> = {
-    // North-west edge (col -1.5): the two big stores, slots 1 and 2, 2.5 tiles apart.
-    warehouse: { row: 0.5, col: -1.5 },
-    coldStorage: { row: 3, col: -1.5 },
-    // South-west edge: slots 3 and 4 (row 8 col -0.5, and row 9 col 4: the owner asked for one of the two to
-    // move "one tile down toward the south"; Social Facilities moved +1 row +1 col, UX-16 feedback), so the four
-    // buildings are spread over two edges and no longer touch (the owner's request).
-    processingPlant: { row: 7, col: 0.5 },
-    socialFacilities: { row: 7, col: 4 },
+    // North-west edge: the two big stores, slots 1 and 2. Col -2.25, not the original -1.5: UX-16's road runs
+    // along the grid edge and the sprites' base overlapped it (the owner saw it). -2.25 is the nearest quarter
+    // tile that leaves 6 px of lawn between the base and the kerb (footprintClearance in config/orchardGround.ts).
+    warehouse: { row: 0.5, col: -2.25 },
+    coldStorage: { row: 3, col: -2.25 },
+    // South-west edge: slots 3 and 4. The owner moved both along the south-east axis (+1 col from the original
+    // {8, -0.5} / {8, 3}) and then toward the road; row 7 still overlapped the kerb, so row 7.5, the nearest half
+    // tile that keeps 6 px of lawn between the base and the road. The four buildings stay spread over two edges.
+    processingPlant: { row: 7.5, col: 0.5 },
+    socialFacilities: { row: 7.5, col: 4 },
 };
 
 /** Sprite width as a multiple of the tile width, so the footprint follows the tile geometry. */

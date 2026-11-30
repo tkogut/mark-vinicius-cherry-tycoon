@@ -567,8 +567,12 @@ test.describe('orchard aprons: lawns and access roads (UX-16)', () => {
                     for (const c of canvases) {
                         const b = c.getBoundingClientRect();
                         if (x < b.left || x > b.right || y < b.top || y > b.bottom) continue;
-                        const px = c.getContext('2d')!.getImageData(Math.round((x - b.left) * c.width / b.width), Math.round((y - b.top) * c.height / b.height), 1, 1).data;
-                        if (px[3] > 200) return { building: img.dataset.building, rgb: [px[0], px[1], px[2]] };
+                        // the mean of a 9x9 patch, so a single grass tuft or flower under the anchor cannot decide it
+                        const cx = Math.round((x - b.left) * c.width / b.width), cy = Math.round((y - b.top) * c.height / b.height);
+                        const d = c.getContext('2d')!.getImageData(cx - 4, cy - 4, 9, 9).data;
+                        const sum = [0, 0, 0]; let n = 0;
+                        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { sum[0] += d[i]; sum[1] += d[i + 1]; sum[2] += d[i + 2]; n++; }
+                        if (n > 60) return { building: img.dataset.building, rgb: sum.map((v) => v / n) };
                     }
                     return { building: img.dataset.building, rgb: null };
                 });
@@ -757,5 +761,48 @@ test.describe('orchard aprons: lawns and access roads (UX-16)', () => {
         expect(info.pe).toBe('none');
         const lawnZ = await lawns(page).evaluateAll((els) => els.map((e) => Number(getComputedStyle(e).zIndex)));
         for (const z of lawnZ) expect(z, 'the roads lie above the lawns').toBeLessThan(info.z);
+    });
+    test('no sprite touches a road: the lower half of every building stays 6 px of lawn clear of the ring road', async ({ page, browser }) => {
+        for (const sectors of [1, 4]) {
+            // The ring road alone: the same layout without buildings has no building spurs.
+            await open(page, { sectors, season: 'Summer' });
+            const road = await roads(page).evaluate((c: HTMLCanvasElement) => {
+                const r = c.getBoundingClientRect();
+                const a = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+                const alpha = new Uint8Array(c.width * c.height);
+                for (let i = 0; i < alpha.length; i++) alpha[i] = a[i * 4 + 3];
+                return { left: r.left, top: r.top, w: r.width, h: r.height, cw: c.width, ch: c.height, alpha: Array.from(alpha) };
+            });
+            const page2 = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+            await openOrchard(page2, { sectors, trees: 60, season: 'Summer', buildings: ALL });
+            await expect.poll(() => page2.locator('img[data-building]').evaluateAll((els) => els.every((e) => (e as HTMLImageElement).complete))).toBe(true);
+            const dists = await page2.evaluate((rd) => {
+                const zoom = document.querySelector<HTMLCanvasElement>('canvas[width="96"][height="48"]')!.getBoundingClientRect().width / 96;
+                const roadAt = (x: number, y: number) => {
+                    const px = Math.round((x - rd.left) * rd.cw / rd.w), py = Math.round((y - rd.top) * rd.ch / rd.h);
+                    return px >= 0 && py >= 0 && px < rd.cw && py < rd.ch && rd.alpha[py * rd.cw + px] > 200;
+                };
+                return Array.from(document.querySelectorAll<HTMLImageElement>('img[data-building]')).map((img) => {
+                    const r = img.getBoundingClientRect();
+                    const cv = document.createElement('canvas'); cv.width = Math.round(r.width); cv.height = Math.round(r.height);
+                    const ctx = cv.getContext('2d')!; ctx.drawImage(img, 0, 0, cv.width, cv.height);
+                    const a = ctx.getImageData(0, 0, cv.width, cv.height).data;
+                    let min = Infinity;
+                    for (let y = Math.floor(cv.height / 2); y < cv.height; y += 2) {
+                        for (let x = 0; x < cv.width; x += 2) {
+                            if (a[(y * cv.width + x) * 4 + 3] < 100) continue;
+                            for (let dy = -24; dy <= 24; dy += 2) for (let dx = -24; dx <= 24; dx += 2) {
+                                const d = Math.hypot(dx, dy);
+                                if (d < min && roadAt(r.left + x + dx, r.top + y + dy)) min = d;
+                            }
+                        }
+                    }
+                    return { building: img.dataset.building, world: min / zoom };
+                });
+            }, road);
+            await page2.close();
+            expect(dists).toHaveLength(4);
+            for (const d of dists) expect(d.world, `${d.building} (${sectors} parcels) base is ${d.world.toFixed(1)} world px from the road`).toBeGreaterThanOrEqual(6 - 1.5); // 2 px sampling step
+        }
     });
 });
