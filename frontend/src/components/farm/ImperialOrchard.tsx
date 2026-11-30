@@ -14,7 +14,7 @@ import {
     buildBuildingEntities, depthKey, TREE_Z_OFFSET, BUILDING_WIDTH_IN_TILES, BUILDING_Y_OFFSET,
     type OrchardBuildingsConfig,
 } from '@/config/buildingSlots';
-import { orchardGround, roadPieces, rectCorners, type Apron, type RoadPiece, type TilePoint } from '@/config/orchardGround';
+import { orchardGround, roadPieces, rectCorners, GROUND_Z, type Apron, type RoadPiece, type TilePoint } from '@/config/orchardGround';
 import { BUILDING_SLOTS, BUILDING_SLOT_TILES } from '@/config/buildingSlots';
 import { drawApron, drawRoads, drawSpur } from './orchardGroundArt';
 import { FertilizerTypeMenu } from './FertilizerTypeMenu';
@@ -677,12 +677,12 @@ const ApronCanvas = React.memo(({ apron, kind, phase, seed }: { apron: Apron; ki
             data-apron-sector={apron.sector}
             data-apron-season={phase}
             className="absolute pointer-events-none select-none"
-            style={{ left: `${box.left}px`, top: `${box.top}px`, zIndex: kind === 'lawn' ? -2 : 0 }}
+            style={{ left: `${box.left}px`, top: `${box.top}px`, zIndex: kind === 'lawn' ? GROUND_Z.lawn : GROUND_Z.spur }}
         />
     );
 });
 
-// UX-16: the whole road network on one canvas, above the lawns (z -2) and below everything else.
+// UX-16: the whole road network on one canvas, above the lawns and below everything else (GROUND_Z).
 const RoadsCanvas = React.memo(({ pieces, buildings, phase }: { pieces: RoadPiece[]; buildings: string[]; phase: string }) => {
     const ref = useRef<HTMLCanvasElement>(null);
     const box = useMemo(() => {
@@ -715,7 +715,7 @@ const RoadsCanvas = React.memo(({ pieces, buildings, phase }: { pieces: RoadPiec
             data-road-pieces={pieces.map((p) => p.kind).join(',')}
             data-apron-season={phase}
             className="absolute pointer-events-none select-none"
-            style={{ left: `${box.left}px`, top: `${box.top}px`, zIndex: -1 }}
+            style={{ left: `${box.left}px`, top: `${box.top}px`, zIndex: GROUND_Z.roads }}
         />
     );
 });

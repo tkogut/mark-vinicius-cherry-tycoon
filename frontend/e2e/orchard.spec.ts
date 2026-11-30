@@ -632,11 +632,11 @@ test.describe('orchard aprons: lawns and access roads (UX-16)', () => {
 
         const lawnZ = await lawns(page).evaluateAll((els) => els.map((e) => Number(getComputedStyle(e).zIndex)));
         expect(lawnZ.length).toBeGreaterThan(0);
-        for (const z of lawnZ) expect(z).toBeLessThan(0); // soil tiles are z-0, buildings and trees are positive
+        for (const z of lawnZ) expect(z).toBe(-1_000_003); // GROUND_Z.lawn: below every entity, including buildings with a negative y
         for (const t of withAprons.tiles) expect(Number(t)).toBe(0);
         // the spur lies over the soil it enters, but under every tree and building
         const spurZ = await spurs(page).evaluateAll((els) => els.map((e) => Number(getComputedStyle(e).zIndex)));
-        for (const z of spurZ) expect(z).toBe(0);
+        for (const z of spurZ) expect(z).toBe(-1_000_001); // GROUND_Z.spur
     });
 
     test('an apron never intercepts a click: nothing at a point inside a lawn resolves to the apron, and tiles still select', async ({ page }) => {
@@ -757,52 +757,95 @@ test.describe('orchard aprons: lawns and access roads (UX-16)', () => {
     test('roads and building spurs are ground too: below everything, pointer-events none', async ({ page }) => {
         await open(page, { sectors: 3, buildings: ALL });
         const info = await roads(page).evaluate((e) => ({ z: Number(getComputedStyle(e).zIndex), pe: getComputedStyle(e).pointerEvents }));
-        expect(info.z).toBeLessThan(0);
+        expect(info.z).toBe(-1_000_002); // GROUND_Z.roads
         expect(info.pe).toBe('none');
         const lawnZ = await lawns(page).evaluateAll((els) => els.map((e) => Number(getComputedStyle(e).zIndex)));
         for (const z of lawnZ) expect(z, 'the roads lie above the lawns').toBeLessThan(info.z);
     });
-    test('no sprite touches a road: the lower half of every building stays 6 px of lawn clear of the ring road', async ({ page, browser }) => {
+    // The clearance and visibility of the buildings are MEASURED ON RENDERED PIXELS, in one page and one
+    // viewport. Two earlier gates were wrong: a geometric footprint model said 6 px of clearance at row 7.5
+    // while the sprites sat on the road (0 px), and a pixel check mixed two pages with different layouts.
+    //   A = buildings + aprons      B = aprons only (the ring road alone: spurs exist only for owned buildings)
+    //   C = buildings, no aprons    D = nothing
+    // sprite pixels = |C - D|; hidden = sprite pixels where A looks like B (the lawn or road is painted over
+    // the building); on-road = sprite pixels lying on a ring-road pixel of B; gap = nearest ring-road pixel.
+    test('buildings stand on the lawn: none is painted over by the ground, none stands on the road', async ({ page }) => {
+        test.setTimeout(120_000);
+        const BUILDINGS = ['warehouse', 'coldStorage', 'processingPlant', 'socialFacilities'];
         for (const sectors of [1, 4]) {
-            // The ring road alone: the same layout without buildings has no building spurs.
-            await open(page, { sectors, season: 'Summer' });
-            const road = await roads(page).evaluate((c: HTMLCanvasElement) => {
-                const r = c.getBoundingClientRect();
-                const a = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-                const alpha = new Uint8Array(c.width * c.height);
-                for (let i = 0; i < alpha.length; i++) alpha[i] = a[i * 4 + 3];
-                return { left: r.left, top: r.top, w: r.width, h: r.height, cw: c.width, ch: c.height, alpha: Array.from(alpha) };
-            });
-            const page2 = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-            await openOrchard(page2, { sectors, trees: 60, season: 'Summer', buildings: ALL });
-            await expect.poll(() => page2.locator('img[data-building]').evaluateAll((els) => els.every((e) => (e as HTMLImageElement).complete))).toBe(true);
-            const dists = await page2.evaluate((rd) => {
-                const zoom = document.querySelector<HTMLCanvasElement>('canvas[width="96"][height="48"]')!.getBoundingClientRect().width / 96;
-                const roadAt = (x: number, y: number) => {
-                    const px = Math.round((x - rd.left) * rd.cw / rd.w), py = Math.round((y - rd.top) * rd.ch / rd.h);
-                    return px >= 0 && py >= 0 && px < rd.cw && py < rd.ch && rd.alpha[py * rd.cw + px] > 200;
+            const grab = async (params: Record<string, string | number>) => {
+                await openOrchard(page, { sectors, trees: 140, season: 'Summer', ...params });
+                await expect.poll(() => page.locator('img[data-building]').evaluateAll((els) => els.every((e) => (e as HTMLImageElement).complete))).toBe(true);
+                await page.waitForTimeout(1500);
+                return (await page.screenshot()).toString('base64');
+            };
+            const A = await grab({ buildings: ALL });
+            const rects = await page.locator('img[data-building]').evaluateAll((els) => els.map((e) => {
+                const r = e.getBoundingClientRect();
+                return { name: (e as HTMLElement).dataset.building!, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+            }));
+            const B = await grab({});
+            const C = await grab({ buildings: ALL, aprons: 'off' });
+            const D = await grab({ aprons: 'off' });
+            const metrics = await page.evaluate(async ({ A, B, C, D, rects }) => {
+                const load = async (b64: string) => {
+                    const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob();
+                    const bmp = await createImageBitmap(blob);
+                    const cv = document.createElement('canvas'); cv.width = bmp.width; cv.height = bmp.height;
+                    const ctx = cv.getContext('2d')!; ctx.drawImage(bmp, 0, 0);
+                    return { w: bmp.width, h: bmp.height, d: ctx.getImageData(0, 0, bmp.width, bmp.height).data };
                 };
-                return Array.from(document.querySelectorAll<HTMLImageElement>('img[data-building]')).map((img) => {
-                    const r = img.getBoundingClientRect();
-                    const cv = document.createElement('canvas'); cv.width = Math.round(r.width); cv.height = Math.round(r.height);
-                    const ctx = cv.getContext('2d')!; ctx.drawImage(img, 0, 0, cv.width, cv.height);
-                    const a = ctx.getImageData(0, 0, cv.width, cv.height).data;
-                    let min = Infinity;
-                    for (let y = Math.floor(cv.height / 2); y < cv.height; y += 2) {
-                        for (let x = 0; x < cv.width; x += 2) {
-                            if (a[(y * cv.width + x) * 4 + 3] < 100) continue;
-                            for (let dy = -24; dy <= 24; dy += 2) for (let dx = -24; dx <= 24; dx += 2) {
-                                const d = Math.hypot(dx, dy);
-                                if (d < min && roadAt(r.left + x + dx, r.top + y + dy)) min = d;
-                            }
-                        }
+                const [a, b, c, d] = await Promise.all([A, B, C, D].map(load));
+                const W = a.w, H = a.h;
+                const isRoad = (i: number) => {
+                    const r = b.d[i], g = b.d[i + 1], bl = b.d[i + 2];
+                    return r > 165 && r < 215 && g > 145 && g < 195 && bl > 105 && bl < 165 && (r - bl) > 35 && (r - bl) < 75 && Math.abs(r - g) < 30;
+                };
+                return rects.map(({ name, x, y, w, h }) => {
+                    const pad = 60;
+                    const x0 = Math.max(0, x - pad), y0 = Math.max(0, y - pad), x1 = Math.min(W, x + w + pad), y1 = Math.min(H, y + h + pad);
+                    const sprite: [number, number][] = [];
+                    for (let yy = Math.max(0, y); yy < Math.min(H, y + h); yy++) for (let xx = Math.max(0, x); xx < Math.min(W, x + w); xx++) {
+                        const i = (yy * W + xx) * 4;
+                        if (Math.abs(c.d[i] - d.d[i]) + Math.abs(c.d[i + 1] - d.d[i + 1]) + Math.abs(c.d[i + 2] - d.d[i + 2]) > 90) sprite.push([xx, yy]);
                     }
-                    return { building: img.dataset.building, world: min / zoom };
+                    let hidden = 0, onRoad = 0;
+                    for (const [xx, yy] of sprite) {
+                        const i = (yy * W + xx) * 4;
+                        if (Math.abs(a.d[i] - b.d[i]) + Math.abs(a.d[i + 1] - b.d[i + 1]) + Math.abs(a.d[i + 2] - b.d[i + 2]) < 25) hidden++;
+                        if (isRoad(i)) onRoad++;
+                    }
+                    // distance transform (two-pass chamfer, 3-4) over the padded window: nearest ring-road pixel
+                    const ww = x1 - x0, hh = y1 - y0, INF = 1e9, dist = new Float32Array(ww * hh).fill(INF);
+                    for (let yy = 0; yy < hh; yy++) for (let xx = 0; xx < ww; xx++) if (isRoad(((y0 + yy) * W + (x0 + xx)) * 4)) dist[yy * ww + xx] = 0;
+                    for (let yy = 0; yy < hh; yy++) for (let xx = 0; xx < ww; xx++) {
+                        const k = yy * ww + xx; let v = dist[k];
+                        if (xx > 0) v = Math.min(v, dist[k - 1] + 1);
+                        if (yy > 0) v = Math.min(v, dist[k - ww] + 1);
+                        if (xx > 0 && yy > 0) v = Math.min(v, dist[k - ww - 1] + 1.41);
+                        if (xx < ww - 1 && yy > 0) v = Math.min(v, dist[k - ww + 1] + 1.41);
+                        dist[k] = v;
+                    }
+                    for (let yy = hh - 1; yy >= 0; yy--) for (let xx = ww - 1; xx >= 0; xx--) {
+                        const k = yy * ww + xx; let v = dist[k];
+                        if (xx < ww - 1) v = Math.min(v, dist[k + 1] + 1);
+                        if (yy < hh - 1) v = Math.min(v, dist[k + ww] + 1);
+                        if (xx < ww - 1 && yy < hh - 1) v = Math.min(v, dist[k + ww + 1] + 1.41);
+                        if (xx > 0 && yy < hh - 1) v = Math.min(v, dist[k + ww - 1] + 1.41);
+                        dist[k] = v;
+                    }
+                    let gap = Infinity;
+                    for (const [xx, yy] of sprite) gap = Math.min(gap, dist[(yy - y0) * ww + (xx - x0)]);
+                    return { name, sprite: sprite.length, hiddenPct: sprite.length ? (100 * hidden) / sprite.length : 0, onRoad, gap };
                 });
-            }, road);
-            await page2.close();
-            expect(dists).toHaveLength(4);
-            for (const d of dists) expect(d.world, `${d.building} (${sectors} parcels) base is ${d.world.toFixed(1)} world px from the road`).toBeGreaterThanOrEqual(6 - 1.5); // 2 px sampling step
+            }, { A, B, C, D, rects });
+            expect(metrics.map((m) => m.name).sort(), `${sectors} parcels`).toEqual([...BUILDINGS].sort());
+            for (const m of metrics) {
+                expect(m.sprite, `${m.name} (${sectors} parcels) has sprite pixels`).toBeGreaterThan(3000);
+                expect(m.hiddenPct, `${m.name} (${sectors} parcels): ${m.hiddenPct.toFixed(1)}% of the sprite is painted over by the ground`).toBeLessThan(10);
+                expect(m.onRoad, `${m.name} (${sectors} parcels): ${m.onRoad} sprite pixels stand on the ring road`).toBeLessThanOrEqual(20);
+                expect(m.gap, `${m.name} (${sectors} parcels): ${m.gap.toFixed(1)} px of lawn between sprite and road`).toBeGreaterThanOrEqual(8);
+            }
         }
     });
 });

@@ -34,6 +34,18 @@ export const GRID_MIN = -0.5;
 export const GRID_MAX = 4.5;
 /** SECTOR_GAP (72px) over TILE_W (96px): the lane between two shared sectors, in tiles. Pinned against projectToIso in the test. */
 export const SECTOR_GAP_TILES = 0.75;
+/**
+ * Stacking order of the ground layers. EVERY ground layer must lie below EVERY entity: building,
+ * tree and soil z-indices are `sector * 100000 + round(y * 10) + offset`, and y is negative for the
+ * north-west slots, so an entity can sit at z -179 or lower. The first version put the lawn at -2,
+ * the roads at -1 and the spurs at 0, which painted the lawn over the lower half of the Warehouse
+ * (44% of its pixels hidden, measured) and the spurs over any building with a negative z.
+ */
+export const GROUND_Z = { lawn: -1_000_003, roads: -1_000_002, spur: -1_000_001 } as const;
+
+/** How far past a slot's tile centre the lawn must reach, in tiles: the sprite's ground footprint, not just its anchor. */
+export const SLOT_FOOTPRINT_TILES = 1.5;
+
 /** Minimum lawn depth, in tiles, measured from the grid edge outward. */
 export const LAWN_DEPTH = 2;
 /** The road lane, as distance outward from the grid edge: [near, far]. Its centre line is 0.45 tiles out. */
@@ -122,8 +134,8 @@ export function requiredDepth(edge: ApronEdge, slots: readonly TilePoint[]): num
     for (const s of slots) {
         const across = d.axis === 'col' ? s.col : s.row;
         const outward = d.dir < 0 ? d.edge - across : across - d.edge;
-        // The slot is a tile centre: the lawn must reach the far boundary of its tile.
-        if (outward > 0) depth = Math.max(depth, Math.ceil(outward + 0.5));
+        // The slot is a tile centre and the sprite is wider than a tile: the lawn must reach past the whole footprint.
+        if (outward > 0) depth = Math.max(depth, Math.ceil(outward + SLOT_FOOTPRINT_TILES));
     }
     return depth;
 }
@@ -342,55 +354,5 @@ export function absoluteRect(p: { sector: number; rect: TileRect }, cells: reado
 // ---- Buildings must not stand on the road (UX-16, owner: "the buildings slightly overlap the roads") ----
 
 /** A point in world pixels (the plane `projectToIso` returns, before any zoom). */
-export interface Pt { x: number; y: number }
-
-/** The sprite is BUILDING_WIDTH_IN_TILES (1.4) tiles wide; TILE_W is 96 (pinned in the test). */
-export const SPRITE_WIDTH_PX = 134.4;
-/**
- * The part of a sprite that reads as its base: the lowest half of the art (hedges, plinth, conveyor), about 66 px of the
- * 126 to 138 px tall sprites. The sprite rises above the anchor, so it is the lower part that sits on the ground. Checked
- * against the pixels of the real sprites (e2e: no opaque pixel of the lower half comes within 6 px of the ring road).
- */
-export const BUILDING_BASE_BAND_PX = 66;
-/** Lawn that must stay visible between a sprite's base and the road's kerb, in world px. */
-export const ROAD_CLEARANCE_PX = 6;
-/** The kerb is drawn 0.07 tile outside the gravel. */
-export const KERB_TILES = 0.07;
-
-/** The screen footprint of a sprite standing at `anchor` (bottom centre): its full width by its base band. */
-export const buildingFootprint = (anchor: Pt): Pt[] => [
-    { x: anchor.x - SPRITE_WIDTH_PX / 2, y: anchor.y - BUILDING_BASE_BAND_PX },
-    { x: anchor.x + SPRITE_WIDTH_PX / 2, y: anchor.y - BUILDING_BASE_BAND_PX },
-    { x: anchor.x + SPRITE_WIDTH_PX / 2, y: anchor.y },
-    { x: anchor.x - SPRITE_WIDTH_PX / 2, y: anchor.y },
-];
-
-/** The road band, as screen polygons: every road, corner and junction piece (not the building spurs) plus its kerb. */
-export function roadBandPolygons(pieces: readonly RoadPiece[], project: (sector: number, p: TilePoint) => Pt): Pt[][] {
-    return pieces.filter((p) => p.kind !== 'building').map((p) => rectCorners({
-        r0: p.rect.r0 - KERB_TILES, r1: p.rect.r1 + KERB_TILES, c0: p.rect.c0 - KERB_TILES, c1: p.rect.c1 + KERB_TILES,
-    }).map((q) => project(p.sector, q)));
-}
-
-/** Separation of two convex polygons: the largest gap along any edge normal (negative: they overlap). A lower bound on their distance. */
-export function polygonGap(a: readonly Pt[], b: readonly Pt[]): number {
-    let best = -Infinity;
-    for (const poly of [a, b]) {
-        for (let i = 0; i < poly.length; i++) {
-            const p = poly[i], q = poly[(i + 1) % poly.length];
-            const len = Math.hypot(q.x - p.x, q.y - p.y);
-            const nx = -(q.y - p.y) / len, ny = (q.x - p.x) / len;
-            const range = (pts: readonly Pt[]) => {
-                const v = pts.map((t) => t.x * nx + t.y * ny);
-                return [Math.min(...v), Math.max(...v)];
-            };
-            const [a0, a1] = range(a), [b0, b1] = range(b);
-            best = Math.max(best, Math.max(b0 - a1, a0 - b1));
-        }
-    }
-    return best;
-}
-
-/** How much lawn lies between a building's base and the nearest road piece, in world px (>= ROAD_CLEARANCE_PX is the rule). */
-export const footprintClearance = (anchor: Pt, band: readonly (readonly Pt[])[]): number =>
-    Math.min(...band.map((poly) => polygonGap(buildingFootprint(anchor), poly)));
+// (The footprint/clearance model that used to live here is gone: it reported 6 px of clearance at row 7.5 while
+// rendered sprite pixels sat on the road. The clearance is measured on rendered pixels in e2e/orchard.spec.ts.)

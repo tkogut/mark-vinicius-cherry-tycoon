@@ -18,3 +18,18 @@ Full stories moved out of `.planning/LESSONS.md` on 2026-11-20 to make room unde
 
 **Was:** the Bar Meter and its 22 tests were green, so the dock looked finished.
 **Actually:** in the browser every track was invisible at 0% fill: the track token (`charcoal-light`) was the same colour as the panel it sat on. Tests assert `aria-valuenow`, never contrast. A second look at 768 px found the "Diagnostics" title and the Reserves caption clipped.
+
+### Do not relay a recorded finding as if freshly checked
+
+**Was:** repeated "Track B does not compile (EOP-01)" from notes across several sessions.
+**Actually:** true, but I had not run it. When I finally did (`moc --check`), it gave the specific errors — `duplicate field name activeInsurance` at line 261, contract type errors at 1591 — which are what actually make a fix plannable. And re-checking surfaced something bigger the notes never had: `deploy-mainnet.yml` deploys `backend_mainnet`, a canister that is not in `dfx.json` at all.
+
+### Check the setup step succeeded before comparing two runs
+
+**Was:** to test that purchase order no longer matters, bought a Golden Harvester and a Tractor in both orders and compared the harvests.
+**Actually:** the Tractor purchase was refused (`BankruptcyRisk`) in both runs, and the weather differed between them. The numbers (7 937, 5 279) looked like a result and meant nothing.
+
+### A pixel assertion measured on one machine is a claim about that machine's font
+
+**Was:** the picker's e2e asserted "label on one line, menu under 260px", and passed on the machine it was written on.
+**Actually:** `system-ui` is a narrow font on macOS/Windows and DejaVu Sans on Linux. The 34-character label needed ~219px on Linux and ~197px was available, so it wrapped. CI and a Linux dev box both failed for 3 days and the nightly run went red every night; nobody looked because the failure looked environmental.
